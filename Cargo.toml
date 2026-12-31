@@ -1,6 +1,6 @@
 [package]
 name = "raider_clips"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "RaiderClips: instant replay local para Windows"
 publish = false
@@ -34,6 +34,7 @@ windows = { version = "0.101.0", features = [
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_MediaFoundation",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

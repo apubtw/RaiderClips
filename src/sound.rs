@@ -2,8 +2,16 @@ use windows::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SY
 use windows::core::PCWSTR;
 
 pub fn clip_saved() {
-    std::thread::spawn(|| {
-        let wav = clip_beep();
+    let volume = crate::config::load().map(|cfg| cfg.beep_volume).unwrap_or(25);
+    play(volume);
+}
+
+pub fn play(volume: u32) {
+    if volume == 0 {
+        return;
+    }
+    std::thread::spawn(move || {
+        let wav = clip_beep(volume.min(100));
         unsafe {
             let _ = PlaySoundW(
                 PCWSTR(wav.as_ptr() as *const u16),
@@ -14,11 +22,12 @@ pub fn clip_saved() {
     });
 }
 
-fn clip_beep() -> Vec<u8> {
+fn clip_beep(volume: u32) -> Vec<u8> {
     let rate = 44_100u32;
-    let first = tone(rate, 0.08, 880.0, 0.55);
+    let gain = (volume as f32 / 100.0) * 0.32;
+    let first = tone(rate, 0.08, 880.0, gain);
     let gap = vec![0u8; (rate as f32 * 0.025) as usize * 2];
-    let second = tone(rate, 0.12, 1320.0, 0.62);
+    let second = tone(rate, 0.12, 1320.0, gain * 1.08);
     let mut pcm = first;
     pcm.extend_from_slice(&gap);
     pcm.extend_from_slice(&second);

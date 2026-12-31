@@ -9,11 +9,19 @@ use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingN
 use windows::core::HSTRING;
 
 pub fn bmp_bytes(path: &Path) -> Option<Vec<u8>> {
+    image_bytes(path, 240, 135)
+}
+
+pub fn icon_bytes(path: &Path) -> Option<Vec<u8>> {
+    image_bytes(path, 32, 32)
+}
+
+fn image_bytes(path: &Path, width: i32, height: i32) -> Option<Vec<u8>> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
         let bitmap = factory
-            .GetImage(SIZE { cx: 240, cy: 135 }, SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK)
+            .GetImage(SIZE { cx: width, cy: height }, SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK)
             .ok()?;
         let bytes = bitmap_bmp(bitmap);
         let _ = DeleteObject(HGDIOBJ(bitmap.0));

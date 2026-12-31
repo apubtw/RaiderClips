@@ -33,7 +33,7 @@ fn main() {
         } else if silent
             || confirm(
                 "Se instalará RaiderClips en este equipo.\n\n\
-                 La app queda en el usuario actual, sin cuenta y sin conexión a internet.\n\n\
+                 La app queda en el usuario actual, sin cuenta. Las actualizaciones se buscan a mano.\n\n\
                  ¿Continuar?",
             )
         {

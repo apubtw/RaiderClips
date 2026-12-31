@@ -36,7 +36,7 @@
       font-family: "Geist", "Segoe UI", sans-serif;
       font-size: 14px;
     }
-    button, .nav-btn, .switch, .stepper button, .hotkey { cursor: pointer; }
+    button, .nav-btn, .switch, .stepper button, .hotkey, .volume input[type="range"] { cursor: pointer; }
     button {
       font: inherit;
       border: 0;
@@ -174,8 +174,56 @@
       background: white;
     }
     .switch[aria-checked="true"]::after { transform: translateX(18px); }
+    .volume {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .volume input[type="range"] {
+      width: 132px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .volume input[type="range"]:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 4px;
+    }
+    .update-actions { display: flex; align-items: center; gap: 8px; }
     .hotkey { min-width: 118px; font-variant-numeric: tabular-nums; }
     .hotkey.listening { border-color: var(--foreground); }
+    .game-filters {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      margin: 0 0 14px;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .game-filters:empty { display: none; }
+    .game-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+      height: 34px;
+      padding: 0 12px 0 8px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--background);
+      color: var(--foreground);
+      white-space: nowrap;
+    }
+    .game-chip img, .game-chip .game-fallback {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      object-fit: cover;
+      background: var(--muted);
+    }
+    .game-chip[aria-selected="true"] {
+      background: var(--muted);
+      border-color: var(--foreground);
+    }
     .clip-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(150px, 158px));
@@ -372,7 +420,8 @@
         <section class="page hidden" data-page="clips">
           <h2>Clips</h2>
           <p class="lead">Archivos guardados en la carpeta local.</p>
-          <div class="clip-grid" id="clips">{{CLIPS}}</div>
+          <div class="game-filters" id="gameFilters" role="tablist" aria-label="Filtrar por juego"></div>
+          <div class="clip-grid" id="clips" role="tabpanel" aria-label="Clips">{{CLIPS}}</div>
         </section>
         <section class="page hidden" data-page="sound">
           <h2>Sonido</h2>
@@ -381,6 +430,15 @@
             <div class="row">
               <div><strong>Micrófono</strong><span>Mezclar la voz con el audio del sistema.</span></div>
               <button class="switch" id="mic" role="switch" aria-checked="false" aria-label="Micrófono"></button>
+            </div>
+            <div class="row">
+              <div><strong>Aviso al clip</strong><span>Volumen del bip al guardar un clip.</span></div>
+              <div class="volume">
+                <label class="hidden" for="beep_volume">Volumen del aviso</label>
+                <input type="range" id="beep_volume" min="0" max="100" step="5" value="25" aria-valuetext="25 %">
+                <div class="value" id="beep_volume_label">25 %</div>
+                <button class="btn" id="beep_test" type="button">Probar</button>
+              </div>
             </div>
           </article>
         </section>
@@ -396,7 +454,7 @@
         </section>
         <section class="page hidden" data-page="app">
           <h2>App</h2>
-          <p class="lead">Inicio con Windows y carpeta de clips.</p>
+          <p class="lead">Inicio con Windows, carpeta de clips y actualizaciones.</p>
           <article class="card">
             <div class="row">
               <div><strong>Iniciar con Windows</strong><span>Abrir RaiderClips al entrar a la sesión.</span></div>
@@ -406,8 +464,16 @@
               <div><strong>Carpeta de clips</strong><span>Destino de replays y grabaciones.</span></div>
               <button class="btn" id="folder">Elegir</button>
             </div>
+            <div class="row">
+              <div><strong>Actualizaciones</strong><span id="update_status"></span></div>
+              <div class="update-actions">
+                <button class="btn" id="check_update" type="button">Buscar actualizaciones</button>
+                <button class="btn primary hidden" id="install_update" type="button">Actualizar</button>
+              </div>
+            </div>
           </article>
           <p class="path" id="output"></p>
+          <p class="path" id="version"></p>
         </section>
       </div>
       <footer class="footer hidden" id="actions">
@@ -422,6 +488,7 @@
     let listen = null;
     let state = window.__INITIAL__ || null;
     let saved = snapshot(state);
+    let clipFilter = "";
 
     function snapshot(src) {
       if (!src) return null;
@@ -431,6 +498,7 @@
         bitrate_mbps: src.bitrate_mbps,
         mic: !!src.mic,
         start_with_windows: !!src.start_with_windows,
+        beep_volume: Number(src.beep_volume ?? 25),
         output: src.output || "",
         save_key: src.save_key,
         record_key: src.record_key,
@@ -470,6 +538,12 @@
       document.getElementById("bitrate_mbps").textContent = state.bitrate_mbps + " Mbps";
       document.getElementById("mic").setAttribute("aria-checked", String(!!state.mic));
       document.getElementById("autostart").setAttribute("aria-checked", String(!!state.start_with_windows));
+      const volume = Number(state.beep_volume ?? 25);
+      const slider = document.getElementById("beep_volume");
+      slider.value = String(volume);
+      slider.setAttribute("aria-valuetext", volume + " %");
+      document.getElementById("beep_volume_label").textContent = volume + " %";
+      document.getElementById("version").textContent = "Versión " + (state.version || "");
       document.getElementById("save_key").textContent = listen === "save" ? "Pulsar teclas" : state.save_key;
       document.getElementById("record_key").textContent = listen === "record" ? "Pulsar teclas" : state.record_key;
       document.getElementById("discord_key").textContent = listen === "discord" ? "Pulsar teclas" : state.discord_key;
@@ -561,10 +635,62 @@
       return btn;
     }
 
+    function gameNames(clips) {
+      const names = [];
+      clips.forEach((clip) => {
+        const game = clip.game || "Otros";
+        if (!names.includes(game)) names.push(game);
+      });
+      return names;
+    }
+
+    function paintFilters() {
+      const root = document.getElementById("gameFilters");
+      if (!root) return;
+      const clips = (state && state.clips) || [];
+      const games = gameNames(clips);
+      if (clipFilter && !games.includes(clipFilter)) clipFilter = "";
+      root.replaceChildren();
+      if (!games.length) return;
+      const all = document.createElement("button");
+      all.type = "button";
+      all.className = "game-chip";
+      all.setAttribute("role", "tab");
+      all.setAttribute("aria-selected", clipFilter ? "false" : "true");
+      all.dataset.game = "";
+      all.textContent = "Todos";
+      root.appendChild(all);
+      games.forEach((game) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "game-chip";
+        chip.setAttribute("role", "tab");
+        chip.setAttribute("aria-selected", clipFilter === game ? "true" : "false");
+        chip.dataset.game = game;
+        const sample = clips.find((clip) => (clip.game || "Otros") === game);
+        if (sample && sample.icon) {
+          const img = document.createElement("img");
+          img.src = sample.icon;
+          img.alt = "";
+          img.addEventListener("error", () => {
+            const fallback = document.createElement("span");
+            fallback.className = "game-fallback";
+            img.replaceWith(fallback);
+          });
+          chip.appendChild(img);
+        }
+        const label = document.createElement("span");
+        label.textContent = game;
+        chip.appendChild(label);
+        root.appendChild(chip);
+      });
+    }
+
     function paintClips() {
+      paintFilters();
       const root = document.getElementById("clips");
       root.replaceChildren();
-      const clips = (state && state.clips) || [];
+      const clips = ((state && state.clips) || []).filter((clip) => !clipFilter || (clip.game || "Otros") === clipFilter);
       if (!clips.length) {
         const empty = document.createElement("p");
         empty.className = "empty";
@@ -591,7 +717,7 @@
         const name = document.createElement("h3");
         name.textContent = clip.name;
         const size = document.createElement("p");
-        size.textContent = (clip.size / 1000000).toFixed(1) + " MB";
+        size.textContent = (clip.game || "Otros") + " · " + (clip.size / 1000000).toFixed(1) + " MB";
         const actions = document.createElement("footer");
         actions.className = "clip-actions";
         actions.append(
@@ -639,12 +765,29 @@
       if (state) state.clips = clips;
       paintClips();
     };
+    window.clipUpdate = function (info) {
+      const status = document.getElementById("update_status");
+      const check = document.getElementById("check_update");
+      const install = document.getElementById("install_update");
+      check.disabled = false;
+      check.textContent = "Buscar actualizaciones";
+      status.textContent = (info && info.message) || "No se pudo consultar el repo.";
+      install.classList.toggle("hidden", !(info && info.can_install));
+    };
 
     document.querySelector(".nav").addEventListener("click", (event) => {
       const btn = event.target.closest(".nav-btn");
       if (!btn) return;
       showPage(btn.dataset.page);
       if (btn.dataset.page === "clips") sendHost({ cmd: "refresh" });
+    });
+
+    document.getElementById("gameFilters").addEventListener("click", (event) => {
+      const chip = event.target.closest(".game-chip");
+      if (!chip) return;
+      clipFilter = chip.dataset.game || "";
+      paintClips();
+      chip.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
     });
 
     document.querySelector(".content").addEventListener("click", (event) => {
@@ -671,6 +814,25 @@
         sendHost({ cmd: "folder", output: state.output });
         return;
       }
+      if (event.target.id === "beep_test" && state) {
+        sendHost({ cmd: "beep", volume: Number(state.beep_volume ?? 25) });
+        return;
+      }
+      if (event.target.id === "check_update") {
+        const check = document.getElementById("check_update");
+        check.disabled = true;
+        check.textContent = "Buscando…";
+        document.getElementById("update_status").textContent = "Consultando el repo…";
+        document.getElementById("install_update").classList.add("hidden");
+        sendHost({ cmd: "check_update" });
+        return;
+      }
+      if (event.target.id === "install_update") {
+        document.getElementById("update_status").textContent = "Descargando la actualización…";
+        document.getElementById("install_update").classList.add("hidden");
+        sendHost({ cmd: "install_update" });
+        return;
+      }
       const listenBtn = event.target.closest("[data-listen]");
       if (listenBtn) {
         listen = listenBtn.dataset.listen;
@@ -684,6 +846,14 @@
         showCopying(action);
       }
       sendHost({ cmd: action.dataset.cmd, path: action.dataset.path });
+    });
+
+    document.getElementById("beep_volume").addEventListener("input", (event) => {
+      if (!state) return;
+      state.beep_volume = Number(event.target.value);
+      event.target.setAttribute("aria-valuetext", state.beep_volume + " %");
+      document.getElementById("beep_volume_label").textContent = state.beep_volume + " %";
+      paintFooter();
     });
 
     document.getElementById("save").addEventListener("click", () => sendHost({ cmd: "save", config: state }));

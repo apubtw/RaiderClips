@@ -7,13 +7,16 @@ mod clock;
 mod config;
 mod discord;
 mod encoder;
+mod game;
 mod gpu;
 mod icon;
 mod log;
+mod http;
 mod mux;
 mod settings;
-mod thumb;
 mod sound;
+mod thumb;
+mod update;
 
 use buffer::{Buffer, Shared};
 use config::Config;
@@ -124,6 +127,7 @@ fn start() -> Result<(), String> {
         });
         add_tray(hwnd, true, false);
         register_hotkeys(hwnd, &config);
+        game::start_watch();
         start_workers(shared, config, stop.clone());
         settings::open(config::load().unwrap_or_else(|_| config::Config::defaults(&config::data_dir())), apply_config);
 
@@ -244,6 +248,7 @@ fn save_replay() {
         return;
     };
     sound::clip_saved();
+    let folder = game::clip_folder(&folder);
     std::thread::spawn(move || match mux::save_replay(&folder, snapshot) {
         Ok(path) => {
             log::write(&format!("Replay guardado: {}", path.display()));
@@ -272,7 +277,7 @@ fn toggle_record() {
             app.shared.lock().unwrap().start_recording(tx);
             app.recording = true;
             unsafe { add_tray(hwnd_of(app), app.on, true) };
-            Some((app.config.output.clone(), rx))
+            Some((game::clip_folder(&app.config.output), rx))
         }
     };
     if let Some((folder, rx)) = action {

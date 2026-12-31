@@ -1,8 +1,11 @@
 use crate::config::{self, Config};
 use crate::discord;
+use crate::game;
 use crate::icon;
 use crate::mux;
+use crate::sound;
 use crate::thumb;
+use crate::update;
 use base64::Engine;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -30,6 +33,7 @@ const WM_REFRESH: u32 = WM_APP + 11;
 const WM_COPIED: u32 = WM_APP + 12;
 const WM_CLIPS: u32 = WM_APP + 13;
 const WM_COPY_FAILED: u32 = WM_APP + 14;
+const WM_UPDATE: u32 = WM_APP + 15;
 const WIDTH: i32 = 920;
 const HEIGHT: i32 = 640;
 
@@ -39,6 +43,8 @@ static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static COPY_OK: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static COPY_ERR: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static COPYING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static UPDATE_JSON: Mutex<Option<String>> = Mutex::new(None);
+static UPDATE_BUSY: Mutex<bool> = Mutex::new(false);
 
 thread_local! {
     static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
@@ -178,13 +184,14 @@ fn clips_html(config: &Config) -> String {
             let raw_name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let name = html_escape(&raw_name);
             let full = html_escape(&path.to_string_lossy());
+            let game_name = html_escape(&game::clip_game(&path, &config.output));
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) as f64 / 1_000_000.0;
             let src = html_escape(&thumb_src(&path));
             let copy_label = html_escape(&format!("Copiar {raw_name}"));
             let view_label = html_escape(&format!("Ver {raw_name}"));
             let delete_label = html_escape(&format!("Borrar {raw_name}"));
             format!(
-                "<article class=\"clip\"><img src=\"{src}\" alt=\"\" width=\"240\" height=\"135\"><button type=\"button\" class=\"icon-btn copy\" data-cmd=\"discord\" data-path=\"{full}\" aria-label=\"{copy_label}\">{ICON_COPY}</button><h3>{name}</h3><p>{size:.1} MB</p><footer class=\"clip-actions\"><button type=\"button\" class=\"icon-btn\" data-cmd=\"open\" data-path=\"{full}\" aria-label=\"{view_label}\">{ICON_EYE}</button><button type=\"button\" class=\"icon-btn danger\" data-cmd=\"delete\" data-path=\"{full}\" aria-label=\"{delete_label}\">{ICON_TRASH}</button></footer></article>"
+                "<article class=\"clip\" data-game=\"{game_name}\"><img src=\"{src}\" alt=\"\" width=\"240\" height=\"135\"><button type=\"button\" class=\"icon-btn copy\" data-cmd=\"discord\" data-path=\"{full}\" aria-label=\"{copy_label}\">{ICON_COPY}</button><h3>{name}</h3><p>{game_name} · {size:.1} MB</p><footer class=\"clip-actions\"><button type=\"button\" class=\"icon-btn\" data-cmd=\"open\" data-path=\"{full}\" aria-label=\"{view_label}\">{ICON_EYE}</button><button type=\"button\" class=\"icon-btn danger\" data-cmd=\"delete\" data-path=\"{full}\" aria-label=\"{delete_label}\">{ICON_TRASH}</button></footer></article>"
             )
         })
         .collect()
@@ -263,30 +270,41 @@ fn allowed_clip(path: &std::path::Path) -> bool {
 
 fn thumb_response(request: &wry::http::Request<Vec<u8>>) -> wry::http::Response<Vec<u8>> {
     let uri = request.uri().to_string();
+    if uri.contains("/icon?") {
+        let Some(game_name) = query_param(&uri, "game") else {
+            return empty_thumb(400);
+        };
+        let Some(exe) = game::exe_for(&game_name) else {
+            return empty_thumb(404);
+        };
+        return image_thumb(thumb::icon_bytes(&exe));
+    }
     let Some(raw) = query_param(&uri, "path") else {
-        return wry::http::Response::builder()
-            .status(400)
-            .body(Vec::new())
-            .unwrap();
+        return empty_thumb(400);
     };
     let path = PathBuf::from(raw);
     if !allowed_clip(&path) {
-        return wry::http::Response::builder()
-            .status(403)
-            .body(Vec::new())
-            .unwrap();
+        return empty_thumb(403);
     }
-    match thumb::bmp_bytes(&path) {
+    image_thumb(thumb::bmp_bytes(&path))
+}
+
+fn image_thumb(bytes: Option<Vec<u8>>) -> wry::http::Response<Vec<u8>> {
+    match bytes {
         Some(bytes) => wry::http::Response::builder()
             .header(wry::http::header::CONTENT_TYPE, "image/bmp")
             .header(wry::http::header::CACHE_CONTROL, "no-store")
             .body(bytes)
             .unwrap(),
-        None => wry::http::Response::builder()
-            .status(404)
-            .body(Vec::new())
-            .unwrap(),
+        None => empty_thumb(404),
     }
+}
+
+fn empty_thumb(status: u16) -> wry::http::Response<Vec<u8>> {
+    wry::http::Response::builder()
+        .status(status)
+        .body(Vec::new())
+        .unwrap()
 }
 
 fn fit_webview(webview: &WebView, hwnd: HWND) {
@@ -304,11 +322,20 @@ fn clips_json(output: &std::path::Path) -> String {
     let clips: Vec<Value> = mux::list_clips(output)
         .into_iter()
         .map(|path| {
-            json!({
+            let game_name = game::clip_game(&path, output);
+            let mut clip = json!({
                 "path": path.to_string_lossy(),
                 "name": path.file_name().unwrap_or_default().to_string_lossy(),
                 "size": std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
-            })
+                "game": game_name,
+            });
+            if game::exe_for(&game_name).is_some() {
+                clip["icon"] = json!(format!(
+                    "http://clipthumb.localhost/icon?game={}",
+                    url_encode(&game_name)
+                ));
+            }
+            clip
         })
         .collect();
     serde_json::to_string(&clips).unwrap_or_else(|_| "[]".into())
@@ -325,6 +352,8 @@ fn state_json(config: &Config) -> String {
         "discord_key": config.discord_key.text,
         "toggle_key": config.toggle_key.text,
         "start_with_windows": config.start_with_windows,
+        "beep_volume": config.beep_volume,
+        "version": update::VERSION,
         "output": config.output.to_string_lossy(),
         "clips": serde_json::from_str::<Value>(&clips_json(&config.output)).unwrap_or_else(|_| json!([])),
     })
@@ -443,6 +472,12 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                 ));
             }
         }
+        "beep" => {
+            let volume = value.get("volume").and_then(Value::as_u64).unwrap_or(25) as u32;
+            sound::play(volume.min(100));
+        }
+        "check_update" => start_update(hwnd, false),
+        "install_update" => start_update(hwnd, true),
         "hotkey" => {
             let slot = value.get("slot").and_then(Value::as_str).unwrap_or("");
             let mut modifiers = 0;
@@ -491,17 +526,53 @@ fn config_from_json(value: Option<&Value>) -> Option<Config> {
     config.bitrate_mbps = value.get("bitrate_mbps")?.as_u64()? as u32;
     config.mic = value.get("mic")?.as_bool()?;
     config.start_with_windows = value.get("start_with_windows")?.as_bool()?;
+    config.beep_volume = value.get("beep_volume")?.as_u64()? as u32;
     if let Some(output) = value.get("output").and_then(Value::as_str) {
         config.output = PathBuf::from(output);
     }
     if !(5..=1200).contains(&config.replay_seconds)
         || !(15..=144).contains(&config.fps)
         || !(2..=80).contains(&config.bitrate_mbps)
+        || config.beep_volume > 100
     {
         crate::log::write("Hay un valor fuera de rango.");
         return None;
     }
     Some(config)
+}
+
+fn start_update(hwnd: HWND, install: bool) {
+    {
+        let mut busy = UPDATE_BUSY.lock().unwrap();
+        if *busy {
+            return;
+        }
+        *busy = true;
+    }
+    let hwnd_bits = hwnd.0 as isize;
+    std::thread::spawn(move || {
+        let payload = if install {
+            match update::install() {
+                Ok(()) => serde_json::json!({
+                    "status": "installing",
+                    "message": "Se aplicará la actualización y RaiderClips se reiniciará.",
+                    "can_install": false,
+                }),
+                Err(e) => serde_json::json!({
+                    "status": "error",
+                    "message": e,
+                    "can_install": true,
+                }),
+            }
+        } else {
+            update::check()
+        };
+        *UPDATE_JSON.lock().unwrap() = Some(payload.to_string());
+        *UPDATE_BUSY.lock().unwrap() = false;
+        unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_UPDATE, WPARAM(0), LPARAM(0));
+        }
+    });
 }
 
 fn pick_folder(current: &PathBuf) -> Option<PathBuf> {
@@ -571,6 +642,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     "window.clipCopied({})",
                     serde_json::to_string(&path).unwrap_or_else(|_| "\"\"".into())
                 ));
+            }
+            LRESULT(0)
+        }
+        WM_UPDATE => {
+            if let Some(payload) = UPDATE_JSON.lock().unwrap().take() {
+                eval(&format!("window.clipUpdate({payload})"));
             }
             LRESULT(0)
         }

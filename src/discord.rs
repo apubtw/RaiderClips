@@ -25,19 +25,7 @@ pub fn copy_clip(clip: &Path) -> std::result::Result<PathBuf, String> {
 }
 
 fn newest_clip(folder: &Path) -> Option<PathBuf> {
-    let mut clips: Vec<_> = std::fs::read_dir(folder)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
-                && !p
-                    .file_stem()
-                    .is_some_and(|n| n.to_string_lossy().contains(" Discord"))
-        })
-        .collect();
-    clips.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
-    clips.pop()
+    crate::mux::list_clips(folder).into_iter().next()
 }
 
 fn prepare(clip: &Path) -> std::result::Result<PathBuf, String> {

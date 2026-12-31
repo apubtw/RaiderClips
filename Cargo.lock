@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "raider_clips"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64",
  "embed-resource",

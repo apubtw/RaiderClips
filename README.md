@@ -1,8 +1,8 @@
 # RaiderClips
 
-Clipper local para Windows. Graba en segundo plano y guarda los últimos segundos al pulsar una tecla. No usa cuenta, no se conecta a internet y no depende de otra app.
+Clipper local para Windows. Graba en segundo plano y guarda los últimos segundos al pulsar una tecla. No usa cuenta y no depende de otra app. Solo consulta internet si se pulsa Buscar actualizaciones.
 
-Este repositorio es privado. El código fuente vive acá; no hace falta otra copia para modificar la app.
+Este repositorio es público: https://github.com/apubtw/RaiderClips
 
 ## Uso
 
@@ -25,7 +25,7 @@ El micrófono se puede mezclar con el audio del sistema. No hay aislamiento del 
 
 1. Instalar [Rust](https://rustup.rs) y Visual Studio Build Tools con el workload de C++.
 2. Confirmar que WebView2 Runtime está instalado. En Windows 10/11 actualizado suele venir con Edge.
-3. Clonar este repo privado.
+3. Clonar este repo.
 4. Compilar:
 
 ```

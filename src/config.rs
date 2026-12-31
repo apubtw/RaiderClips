@@ -22,6 +22,7 @@ pub struct Config {
     pub discord_key: Hotkey,
     pub toggle_key: Hotkey,
     pub start_with_windows: bool,
+    pub beep_volume: u32,
     pub output: PathBuf,
 }
 
@@ -37,6 +38,7 @@ impl Config {
             discord_key: parse_hotkey("Ctrl+F7").unwrap(),
             toggle_key: parse_hotkey("Ctrl+F8").unwrap(),
             start_with_windows: false,
+            beep_volume: 25,
             output: base.join("Clips"),
         }
     }
@@ -86,6 +88,7 @@ pub fn save(cfg: &Config) -> Result<(), String> {
          discord_key = {}\n\
          toggle_key = {}\n\
          start_with_windows = {}\n\
+         beep_volume = {}\n\
          output_folder = {}\n",
         cfg.replay_seconds,
         cfg.fps,
@@ -96,6 +99,7 @@ pub fn save(cfg: &Config) -> Result<(), String> {
         cfg.discord_key.text,
         cfg.toggle_key.text,
         if cfg.start_with_windows { "on" } else { "off" },
+        cfg.beep_volume,
         output
     );
     std::fs::write(dir.join("config.txt"), text).map_err(|e| e.to_string())?;
@@ -143,6 +147,13 @@ fn parse(text: &str, base: &Path) -> Result<Config, String> {
             "discord_key" => cfg.discord_key = parse_hotkey(value)?,
             "toggle_key" => cfg.toggle_key = parse_hotkey(value)?,
             "start_with_windows" => cfg.start_with_windows = value == "on",
+            "beep_volume" => {
+                cfg.beep_volume = value
+                    .parse()
+                    .ok()
+                    .filter(|n| (0..=100).contains(n))
+                    .ok_or("beep_volume debe estar entre 0 y 100")?
+            }
             "output_folder" if !value.is_empty() => {
                 let path = PathBuf::from(value);
                 cfg.output = if path.is_absolute() {

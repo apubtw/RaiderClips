@@ -250,21 +250,31 @@ impl LiveWriter {
 }
 
 pub fn list_clips(folder: &Path) -> Vec<PathBuf> {
-    let mut clips: Vec<_> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
-                && !p
-                    .file_stem()
-                    .is_some_and(|n| n.to_string_lossy().contains(" Discord"))
-        })
-        .collect();
+    let mut clips = Vec::new();
+    collect_clips(folder, true, &mut clips);
     clips.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
     clips.reverse();
     clips
+}
+
+fn collect_clips(folder: &Path, nested: bool, clips: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if nested {
+                collect_clips(&path, false, clips);
+            }
+            continue;
+        }
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+            && !path
+                .file_stem()
+                .is_some_and(|n| n.to_string_lossy().contains(" Discord"))
+        {
+            clips.push(path);
+        }
+    }
 }
 
 pub fn video_format(width: u32, height: u32, fps: u32, bitrate: u32, header: Vec<u8>) -> VideoFormat {
