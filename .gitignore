@@ -1,0 +1,7 @@
+/target
+/dist
+/payload
+*.exe
+*.pdb
+config.txt
+log.txt
