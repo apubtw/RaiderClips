@@ -51,6 +51,7 @@
       display: grid;
       grid-template-columns: 196px 1fr;
       height: 100%;
+      min-height: 0;
     }
     .sidebar {
       display: flex;
@@ -94,8 +95,18 @@
       display: grid;
       grid-template-rows: 1fr auto;
       min-width: 0;
+      min-height: 0;
+      height: 100%;
     }
-    .content { overflow: auto; padding: 24px 28px 12px; }
+    .content {
+      overflow: auto;
+      min-height: 0;
+      padding: 24px 28px 12px;
+      scrollbar-width: none;
+    }
+    @supports not (scrollbar-width: none) {
+      .content::-webkit-scrollbar { display: none; }
+    }
     .content h2 {
       margin: 0;
       font-size: 22px;
@@ -162,10 +173,11 @@
     .hotkey.listening { border-color: var(--foreground); }
     .clip-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(150px, 158px));
       gap: 12px;
     }
     .clip {
+      position: relative;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -180,9 +192,66 @@
       object-fit: cover;
       background: var(--muted);
     }
-    .clip h3 { margin: 10px 12px 0; font-size: 14px; font-weight: 550; }
-    .clip p { margin: 2px 12px 0; color: var(--muted-foreground); font-size: 13px; }
-    .clip-actions { display: flex; gap: 8px; padding: 10px 12px 12px; }
+    .clip h3 {
+      margin: 8px 10px 0;
+      font-size: 12px;
+      font-weight: 550;
+      overflow-wrap: anywhere;
+    }
+    .clip p { margin: 2px 10px 0; color: var(--muted-foreground); font-size: 12px; }
+    .clip-actions {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px 10px;
+    }
+    .icon-btn {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--background);
+      color: var(--foreground);
+    }
+    .icon-btn svg { width: 16px; height: 16px; pointer-events: none; }
+    .icon-btn:hover { background: var(--muted); }
+    .icon-btn.danger { color: var(--destructive); }
+    .icon-btn.copy {
+      position: absolute;
+      top: 6px;
+      inset-inline-end: 6px;
+      z-index: 1;
+      background: color-mix(in oklch, white 90%, transparent);
+    }
+    .icon-btn.copy .swap {
+      position: relative;
+      display: grid;
+      width: 16px;
+      height: 16px;
+    }
+    .icon-btn.copy svg {
+      grid-area: 1 / 1;
+    }
+    .icon-btn.copy .check {
+      opacity: 0;
+      transform: scale(.55);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .icon-btn.copy svg {
+        transition: opacity .18s ease, transform .18s ease;
+      }
+    }
+    .icon-btn.copy[data-copied] .copy-icon {
+      opacity: 0;
+      transform: scale(.55);
+    }
+    .icon-btn.copy[data-copied] .check {
+      opacity: 1;
+      transform: none;
+    }
     .btn.primary {
       background: var(--primary);
       color: var(--primary-foreground);
@@ -295,9 +364,9 @@
           <p class="path" id="output"></p>
         </section>
       </div>
-      <footer class="footer">
-        <button class="btn" id="cancel">Cancelar</button>
-        <button class="btn primary" id="save">Guardar</button>
+      <footer class="footer hidden" id="actions">
+        <button class="btn" id="cancel" type="button">Cancelar</button>
+        <button class="btn primary" id="save" type="button">Guardar</button>
       </footer>
     </section>
   </div>
@@ -306,6 +375,31 @@
     let page = "record";
     let listen = null;
     let state = window.__INITIAL__ || null;
+    let saved = snapshot(state);
+
+    function snapshot(src) {
+      if (!src) return null;
+      return {
+        replay_seconds: src.replay_seconds,
+        fps: src.fps,
+        bitrate_mbps: src.bitrate_mbps,
+        mic: !!src.mic,
+        start_with_windows: !!src.start_with_windows,
+        output: src.output || "",
+        save_key: src.save_key,
+        record_key: src.record_key,
+        discord_key: src.discord_key,
+        toggle_key: src.toggle_key,
+      };
+    }
+
+    function dirty() {
+      return JSON.stringify(snapshot(state)) !== JSON.stringify(saved);
+    }
+
+    function paintFooter() {
+      document.getElementById("actions").classList.toggle("hidden", !dirty());
+    }
 
     function sendHost(payload) {
       if (window.ipc) window.ipc.postMessage(JSON.stringify(payload));
@@ -339,7 +433,38 @@
       document.getElementById("discord_key").classList.toggle("listening", listen === "discord");
       document.getElementById("toggle_key").classList.toggle("listening", listen === "toggle");
       document.getElementById("output").textContent = state.output || "";
+      paintFooter();
       paintClips();
+    }
+
+    const ICONS = {
+      copy: '<svg class="copy-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
+      eye: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>',
+      trash: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>',
+      check: '<svg class="check" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>'
+    };
+    const copyTimers = new WeakMap();
+
+    function showCopied(btn) {
+      clearTimeout(copyTimers.get(btn));
+      btn.setAttribute("data-copied", "");
+      btn.setAttribute("aria-label", "Listo");
+      copyTimers.set(btn, setTimeout(() => {
+        btn.removeAttribute("data-copied");
+        const clip = ((state && state.clips) || []).find((item) => item.path === btn.dataset.path);
+        btn.setAttribute("aria-label", "Copiar " + (clip ? clip.name : ""));
+      }, 2000));
+    }
+
+    function clipIcon(cmd, label, svg, extra, path) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "icon-btn" + (extra ? " " + extra : "");
+      btn.setAttribute("aria-label", label);
+      btn.dataset.cmd = cmd;
+      btn.dataset.path = path;
+      btn.innerHTML = extra === "copy" ? '<span class="swap">' + svg + ICONS.check + "</span>" : svg;
+      return btn;
     }
 
     function paintClips() {
@@ -359,8 +484,8 @@
         const img = document.createElement("img");
         img.src = "http://clipthumb.localhost/thumb?path=" + encodeURIComponent(clip.path);
         img.alt = "";
-        img.width = 480;
-        img.height = 270;
+        img.width = 240;
+        img.height = 135;
         img.loading = "lazy";
         img.addEventListener("error", () => {
           const fallback = document.createElement("div");
@@ -368,20 +493,17 @@
           img.replaceWith(fallback);
         });
         row.appendChild(img);
+        row.appendChild(clipIcon("discord", "Copiar " + clip.name, ICONS.copy, "copy", clip.path));
         const name = document.createElement("h3");
         name.textContent = clip.name;
         const size = document.createElement("p");
         size.textContent = (clip.size / 1000000).toFixed(1) + " MB";
         const actions = document.createElement("footer");
         actions.className = "clip-actions";
-        [["Ver", "open"], ["Discord", "discord"], ["Borrar", "delete"]].forEach(([label, cmd]) => {
-          const btn = document.createElement("button");
-          btn.className = cmd === "delete" ? "btn danger" : "btn";
-          btn.textContent = label;
-          btn.dataset.cmd = cmd;
-          btn.dataset.path = clip.path;
-          actions.appendChild(btn);
-        });
+        actions.append(
+          clipIcon("open", "Ver " + clip.name, ICONS.eye, "", clip.path),
+          clipIcon("delete", "Borrar " + clip.name, ICONS.trash, "danger", clip.path)
+        );
         row.append(name, size, actions);
         root.appendChild(row);
       });
@@ -389,7 +511,12 @@
 
     window.clipApply = function (next) {
       state = next;
+      saved = snapshot(next);
       paint();
+    };
+    window.clipSaved = function () {
+      saved = snapshot(state);
+      paintFooter();
     };
     window.clipHotkey = function (slot, text) {
       const keys = { save: "save_key", record: "record_key", discord: "discord_key", toggle: "toggle_key" };
@@ -400,6 +527,10 @@
     window.clipFolder = function (path) {
       if (state) state.output = path;
       paint();
+    };
+    window.clipCopied = function (path) {
+      const btn = Array.from(document.querySelectorAll(".icon-btn.copy")).find((item) => item.dataset.path === path);
+      if (btn) showCopied(btn);
     };
     window.clipClips = function (clips) {
       if (state) state.clips = clips;

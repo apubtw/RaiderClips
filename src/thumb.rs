@@ -13,7 +13,7 @@ pub fn bmp_bytes(path: &Path) -> Option<Vec<u8>> {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
         let bitmap = factory
-            .GetImage(SIZE { cx: 480, cy: 270 }, SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK)
+            .GetImage(SIZE { cx: 240, cy: 135 }, SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK)
             .ok()?;
         let bytes = bitmap_bmp(bitmap);
         let _ = DeleteObject(HGDIOBJ(bitmap.0));

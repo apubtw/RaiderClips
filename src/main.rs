@@ -12,7 +12,7 @@ mod log;
 mod mux;
 mod settings;
 mod thumb;
-mod toast;
+mod sound;
 
 use buffer::{Buffer, Shared};
 use config::Config;
@@ -121,7 +121,6 @@ fn start() -> Result<(), String> {
         add_tray(hwnd, true, false);
         register_hotkeys(hwnd, &config);
         start_workers(shared, config, stop.clone());
-        toast::show("ClipLocal activo. Clic en el icono para abrir ajustes.");
         settings::open(config::load().unwrap_or_else(|_| config::Config::defaults(&config::data_dir())), apply_config);
 
         let mut msg = MSG::default();
@@ -149,7 +148,6 @@ fn start_workers(shared: Shared, config: Config, stop: Arc<AtomicBool>) {
         }
         capture::run(&video_shared, &video_cfg, &video_stop, |e| {
             log::write(&format!("Captura: {e}"));
-            toast::show("Hay un problema con la captura de pantalla.");
         });
     });
     std::thread::spawn(move || {
@@ -213,7 +211,7 @@ fn register_hotkeys(hwnd: HWND, config: &Config) {
         ] {
             let modifiers = HOT_KEY_MODIFIERS(key.modifiers) | MOD_NOREPEAT;
             if RegisterHotKey(Some(hwnd), id as i32, modifiers, key.vk).is_err() {
-                toast::show(&format!("El atajo {} ya está en uso.", key.text));
+                log::write(&format!("El atajo {} ya está en uso.", key.text));
             }
         }
     }
@@ -224,25 +222,23 @@ fn save_replay() {
         let app = APP.lock().unwrap();
         let Some(app) = app.as_ref() else { return };
         if !app.on {
-            toast::show("ClipLocal está en pausa.");
             return;
         }
         (app.shared.clone(), app.config.output.clone())
     };
     let snapshot = shared.lock().unwrap().snapshot();
     let Some(snapshot) = snapshot else {
-        toast::show("Todavía no hay video capturado.");
+        log::write("Todavía no hay video capturado.");
         return;
     };
-    toast::show("Guardando replay...");
     std::thread::spawn(move || match mux::save_replay(&folder, snapshot) {
         Ok(path) => {
             log::write(&format!("Replay guardado: {}", path.display()));
-            toast::show("Replay guardado.");
+            sound::clip_saved();
+            settings::refresh_clips();
         }
         Err(e) => {
             log::write(&format!("No se pudo guardar: {e}"));
-            toast::show("No se pudo guardar el replay.");
         }
     });
 }
@@ -252,7 +248,6 @@ fn toggle_record() {
         let mut app = APP.lock().unwrap();
         let Some(app) = app.as_mut() else { return };
         if !app.on {
-            toast::show("ClipLocal está en pausa.");
             return;
         }
         if app.recording {
@@ -269,19 +264,16 @@ fn toggle_record() {
         }
     };
     if let Some((folder, rx)) = action {
-        toast::show("Grabación iniciada.");
         std::thread::spawn(move || match mux::record(&folder, rx) {
             Ok(path) => {
                 log::write(&format!("Grabación guardada: {}", path.display()));
-                toast::show("Grabación guardada.");
+                sound::clip_saved();
+                settings::refresh_clips();
             }
             Err(e) => {
                 log::write(&format!("Grabación: {e}"));
-                toast::show("No se pudo guardar la grabación.");
             }
         });
-    } else {
-        toast::show("Guardando grabación...");
     }
 }
 
@@ -291,12 +283,10 @@ fn copy_discord() {
         let Some(app) = app.as_ref() else { return };
         app.config.output.clone()
     };
-    toast::show("Preparando copia para Discord...");
     std::thread::spawn(move || match discord::copy_last(&folder) {
-        Ok(_) => toast::show("Copia lista. Pegar en Discord con Ctrl+V."),
+        Ok(_) => {}
         Err(e) => {
             log::write(&format!("Discord: {e}"));
-            toast::show(&e);
         }
     });
 }
@@ -321,9 +311,6 @@ fn toggle() {
     };
     if let Some((shared, config, stop)) = restart {
         start_workers(shared, config, stop);
-        toast::show("ClipLocal activo.");
-    } else {
-        toast::show("ClipLocal en pausa.");
     }
 }
 

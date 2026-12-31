@@ -8,7 +8,7 @@ Este repositorio es privado. El código fuente vive acá; no hace falta otra cop
 
 1. Abrir `ClipLocal.exe`. Queda un icono junto al reloj y se abre la ventana de ajustes.
 2. Jugar o usar el PC.
-3. `Ctrl+F10` guarda el replay (60 segundos por defecto).
+3. `Ctrl+F10` guarda el replay (60 segundos por defecto). Al guardar suena un bip suave y no aparece nada en pantalla.
 4. `Ctrl+F9` inicia o detiene una grabación larga.
 5. `Ctrl+F7` deja en el portapapeles una copia de menos de 20 MB para pegar en Discord con `Ctrl+V`.
 6. `Ctrl+F8` pausa o reanuda la captura.

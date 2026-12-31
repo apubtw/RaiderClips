@@ -21,14 +21,20 @@ use windows::core::{HSTRING, w};
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{Rect, WebView, WebViewBuilder};
 
+const ICON_COPY: &str = "<span class=\"swap\"><svg class=\"copy-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\"></rect><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"></path></svg><svg class=\"check\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>";
+const ICON_EYE: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z\"></path><circle cx=\"12\" cy=\"12\" r=\"3\"></circle></svg>";
+const ICON_TRASH: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 6h18\"></path><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"></path><path d=\"M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6\"></path><path d=\"M10 11v6\"></path><path d=\"M14 11v6\"></path></svg>";
 const WM_IPC: u32 = WM_APP + 10;
 const WM_REFRESH: u32 = WM_APP + 11;
+const WM_COPIED: u32 = WM_APP + 12;
+const WM_CLIPS: u32 = WM_APP + 13;
 const WIDTH: i32 = 920;
 const HEIGHT: i32 = 640;
 
 static OPEN: Mutex<Option<isize>> = Mutex::new(None);
 static ON_SAVE: Mutex<Option<fn(Config)>> = Mutex::new(None);
 static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static COPIED: Mutex<Option<String>> = Mutex::new(None);
 
 thread_local! {
     static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
@@ -42,6 +48,14 @@ impl HasWindowHandle for Parent {
         let hwnd = NonZeroIsize::new(self.0).ok_or(raw_window_handle::HandleError::Unavailable)?;
         let handle = Win32WindowHandle::new(hwnd);
         Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(handle)) })
+    }
+}
+
+pub fn refresh_clips() {
+    if let Some(hwnd) = *OPEN.lock().unwrap() {
+        unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLIPS, WPARAM(0), LPARAM(0));
+        }
     }
 }
 
@@ -152,12 +166,16 @@ fn clips_html(config: &Config) -> String {
     clips
         .into_iter()
         .map(|path| {
-            let name = html_escape(&path.file_name().unwrap_or_default().to_string_lossy());
+            let raw_name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let name = html_escape(&raw_name);
             let full = html_escape(&path.to_string_lossy());
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) as f64 / 1_000_000.0;
             let src = html_escape(&thumb_src(&path));
+            let copy_label = html_escape(&format!("Copiar {raw_name}"));
+            let view_label = html_escape(&format!("Ver {raw_name}"));
+            let delete_label = html_escape(&format!("Borrar {raw_name}"));
             format!(
-                "<article class=\"clip\"><img src=\"{src}\" alt=\"\" width=\"480\" height=\"270\"><h3>{name}</h3><p>{size:.1} MB</p><footer class=\"clip-actions\"><button class=\"btn\" data-cmd=\"open\" data-path=\"{full}\">Ver</button><button class=\"btn\" data-cmd=\"discord\" data-path=\"{full}\">Discord</button><button class=\"btn danger\" data-cmd=\"delete\" data-path=\"{full}\">Borrar</button></footer></article>"
+                "<article class=\"clip\"><img src=\"{src}\" alt=\"\" width=\"240\" height=\"135\"><button type=\"button\" class=\"icon-btn copy\" data-cmd=\"discord\" data-path=\"{full}\" aria-label=\"{copy_label}\">{ICON_COPY}</button><h3>{name}</h3><p>{size:.1} MB</p><footer class=\"clip-actions\"><button type=\"button\" class=\"icon-btn\" data-cmd=\"open\" data-path=\"{full}\" aria-label=\"{view_label}\">{ICON_EYE}</button><button type=\"button\" class=\"icon-btn danger\" data-cmd=\"delete\" data-path=\"{full}\" aria-label=\"{delete_label}\">{ICON_TRASH}</button></footer></article>"
             )
         })
         .collect()
@@ -332,14 +350,14 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         "save" => {
             if let Some(config) = config_from_json(value.get("config")) {
                 if let Err(e) = config::save(&config) {
-                    crate::toast::show(&e);
+                    crate::log::write(&e);
                     return;
                 }
                 DRAFT.with(|draft| *draft.borrow_mut() = Some(config.clone()));
                 if let Some(cb) = *ON_SAVE.lock().unwrap() {
                     cb(config);
                 }
-                crate::toast::show("Ajustes guardados.");
+                eval("window.clipSaved()");
             }
         }
         "close" => unsafe {
@@ -353,9 +371,15 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         "discord" => {
             if let Some(path) = value.get("path").and_then(Value::as_str) {
                 let path = PathBuf::from(path);
+                let hwnd_bits = hwnd.0 as isize;
                 std::thread::spawn(move || match discord::copy_clip(&path) {
-                    Ok(_) => crate::toast::show("Copia lista. Pegar en Discord con Ctrl+V."),
-                    Err(e) => crate::toast::show(&e),
+                    Ok(_) => {
+                        *COPIED.lock().unwrap() = Some(path.to_string_lossy().into_owned());
+                        unsafe {
+                            let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_COPIED, WPARAM(0), LPARAM(0));
+                        }
+                    }
+                    Err(e) => crate::log::write(&e),
                 });
             }
         }
@@ -425,7 +449,7 @@ fn handle_ipc(hwnd: HWND, body: &str) {
                         serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into())
                     ));
                 }
-                Err(e) => crate::toast::show(&e),
+                Err(e) => crate::log::write(&e),
             }
         }
         _ => {}
@@ -447,7 +471,7 @@ fn config_from_json(value: Option<&Value>) -> Option<Config> {
         || !(15..=144).contains(&config.fps)
         || !(2..=80).contains(&config.bitrate_mbps)
     {
-        crate::toast::show("Hay un valor fuera de rango.");
+        crate::log::write("Hay un valor fuera de rango.");
         return None;
     }
     Some(config)
@@ -504,6 +528,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 DRAFT.with(|draft| *draft.borrow_mut() = Some(config));
             }
             push_state();
+            LRESULT(0)
+        }
+        WM_CLIPS => {
+            let output = DRAFT.with(|draft| draft.borrow().as_ref().map(|config| config.output.clone()));
+            if let Some(output) = output {
+                eval(&format!("window.clipClips({})", clips_json(&output)));
+            }
+            LRESULT(0)
+        }
+        WM_COPIED => {
+            if let Some(path) = COPIED.lock().unwrap().take() {
+                eval(&format!(
+                    "window.clipCopied({})",
+                    serde_json::to_string(&path).unwrap_or_else(|_| "\"\"".into())
+                ));
+            }
             LRESULT(0)
         }
         WM_DESTROY => {
