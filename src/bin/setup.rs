@@ -13,7 +13,7 @@ use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Interface, PCWSTR, w};
 
-const APP_BYTES: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/payload/ClipLocal.exe"));
+const APP_BYTES: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/payload/RaiderClips.exe"));
 
 fn main() {
     let uninstall = std::env::args().any(|a| a.eq_ignore_ascii_case("/uninstall"));
@@ -21,18 +21,18 @@ fn main() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         if uninstall {
-            if silent || confirm("¿Desinstalar ClipLocal de este equipo?") {
+            if silent || confirm("¿Desinstalar RaiderClips de este equipo?") {
                 if let Err(e) = do_uninstall() {
                     if !silent {
                         message(&format!("No se pudo desinstalar: {e}"));
                     }
                 } else if !silent {
-                    message("ClipLocal se desinstaló.");
+                    message("RaiderClips se desinstaló.");
                 }
             }
         } else if silent
             || confirm(
-                "Se instalará ClipLocal en este equipo.\n\n\
+                "Se instalará RaiderClips en este equipo.\n\n\
                  La app queda en el usuario actual, sin cuenta y sin conexión a internet.\n\n\
                  ¿Continuar?",
             )
@@ -41,7 +41,7 @@ fn main() {
                 Ok(path) => {
                     if !silent {
                         message(&format!(
-                            "ClipLocal quedó instalado.\n\n{}\n\nLos clips se guardan en:\n{}",
+                            "RaiderClips quedó instalado.\n\n{}\n\nLos clips se guardan en:\n{}",
                             path.display(),
                             data_dir().join("Clips").display()
                         ));
@@ -61,24 +61,30 @@ fn install_dir() -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    local.join("Programs").join("ClipLocal")
+    local.join("Programs").join("RaiderClips")
 }
 
 fn data_dir() -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    local.join("ClipLocal")
+    let dir = local.join("RaiderClips");
+    let legacy = local.join("ClipLocal");
+    if !dir.exists() && legacy.exists() {
+        let _ = std::fs::rename(&legacy, &dir);
+    }
+    dir
 }
 
 fn do_install() -> Result<PathBuf, String> {
+    remove_legacy_install();
     let dir = install_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(data_dir().join("Clips")).map_err(|e| e.to_string())?;
-    let exe = dir.join("ClipLocal.exe");
+    let exe = dir.join("RaiderClips.exe");
     std::fs::write(&exe, APP_BYTES).map_err(|e| e.to_string())?;
     let setup_src = std::env::current_exe().map_err(|e| e.to_string())?;
-    let setup_dst = dir.join("ClipLocal-Setup.exe");
+    let setup_dst = dir.join("RaiderClips-Setup.exe");
     if setup_src != setup_dst {
         std::fs::copy(&setup_src, &setup_dst).map_err(|e| e.to_string())?;
     }
@@ -86,25 +92,47 @@ fn do_install() -> Result<PathBuf, String> {
     let desk = desktop();
     let _ = std::fs::create_dir_all(&start);
     let _ = std::fs::create_dir_all(&desk);
-    create_shortcut(&start.join("ClipLocal.lnk"), &exe, "ClipLocal")?;
-    create_shortcut(&desk.join("ClipLocal.lnk"), &exe, "ClipLocal")?;
-    write_uninstall_key(&setup_dst)?;
+    create_shortcut(&start.join("RaiderClips.lnk"), &exe, "RaiderClips")?;
+    create_shortcut(&desk.join("RaiderClips.lnk"), &exe, "RaiderClips")?;
+    write_uninstall_key(&setup_dst, &exe)?;
     let _ = std::process::Command::new(&exe).spawn();
     Ok(exe)
 }
 
 fn do_uninstall() -> Result<(), String> {
-    let exe = install_dir().join("ClipLocal.exe");
-    let _ = std::process::Command::new("taskkill")
-        .args(["/IM", "ClipLocal.exe", "/F"])
-        .status();
-    let _ = std::fs::remove_file(start_menu().join("ClipLocal.lnk"));
-    let _ = std::fs::remove_file(desktop().join("ClipLocal.lnk"));
+    stop_app("RaiderClips.exe");
+    let exe = install_dir().join("RaiderClips.exe");
+    let _ = std::fs::remove_file(start_menu().join("RaiderClips.lnk"));
+    let _ = std::fs::remove_file(desktop().join("RaiderClips.lnk"));
     let _ = std::fs::remove_file(&exe);
-    let _ = std::fs::remove_file(install_dir().join("ClipLocal-Setup.exe"));
+    let _ = std::fs::remove_file(install_dir().join("RaiderClips-Setup.exe"));
     let _ = std::fs::remove_dir(install_dir());
     delete_uninstall_key();
     Ok(())
+}
+
+fn remove_legacy_install() {
+    stop_app("ClipLocal.exe");
+    stop_app("RaiderClips.exe");
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let legacy_dir = local.join("Programs").join("ClipLocal");
+    let _ = std::fs::remove_file(start_menu().join("ClipLocal.lnk"));
+    let _ = std::fs::remove_file(desktop().join("ClipLocal.lnk"));
+    let _ = std::fs::remove_dir_all(&legacy_dir);
+    unsafe {
+        let _ = RegDeleteKeyW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ClipLocal"),
+        );
+    }
+}
+
+fn stop_app(name: &str) {
+    let _ = std::process::Command::new("taskkill")
+        .args(["/IM", name, "/F"])
+        .status();
 }
 
 fn start_menu() -> PathBuf {
@@ -170,6 +198,9 @@ fn create_shortcut(link: &Path, target: &Path, name: &str) -> Result<(), String>
         shell
             .SetDescription(&HSTRING::from(name))
             .map_err(|e| e.message().to_string())?;
+        shell
+            .SetIconLocation(&HSTRING::from(target), 0)
+            .map_err(|e| e.message().to_string())?;
         let file: IPersistFile = shell.cast().map_err(|e| e.message().to_string())?;
         let wide: Vec<u16> = link.as_os_str().encode_wide().chain([0]).collect();
         file.Save(PCWSTR(wide.as_ptr()), true)
@@ -178,20 +209,21 @@ fn create_shortcut(link: &Path, target: &Path, name: &str) -> Result<(), String>
     }
 }
 
-fn write_uninstall_key(setup: &Path) -> Result<(), String> {
+fn write_uninstall_key(setup: &Path, exe: &Path) -> Result<(), String> {
     unsafe {
         let mut key = Default::default();
         let created = RegCreateKeyW(
             HKEY_CURRENT_USER,
-            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ClipLocal"),
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RaiderClips"),
             &mut key,
         );
         if created.is_err() {
             return Err(format!("No se pudo registrar el desinstalador ({})", created.0));
         }
-        set_sz(key, w!("DisplayName"), "ClipLocal")?;
-        set_sz(key, w!("Publisher"), "ClipLocal")?;
+        set_sz(key, w!("DisplayName"), "RaiderClips")?;
+        set_sz(key, w!("Publisher"), "RaiderClips")?;
         set_sz(key, w!("DisplayVersion"), "1.0.0")?;
+        set_sz(key, w!("DisplayIcon"), &exe.display().to_string())?;
         let uninstall = format!("\"{}\" /uninstall", setup.display());
         set_sz(key, w!("UninstallString"), &uninstall)?;
         let _ = RegCloseKey(key);
@@ -214,7 +246,7 @@ fn delete_uninstall_key() {
     unsafe {
         let _ = RegDeleteKeyW(
             HKEY_CURRENT_USER,
-            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ClipLocal"),
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RaiderClips"),
         );
     }
 }
@@ -224,7 +256,7 @@ fn confirm(text: &str) -> bool {
         MessageBoxW(
             None,
             &HSTRING::from(text),
-            w!("ClipLocal"),
+            w!("RaiderClips"),
             MB_YESNO | MB_ICONQUESTION,
         ) == IDYES
     }
@@ -232,7 +264,7 @@ fn confirm(text: &str) -> bool {
 
 fn message(text: &str) {
     unsafe {
-        MessageBoxW(None, &HSTRING::from(text), w!("ClipLocal"), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(None, &HSTRING::from(text), w!("RaiderClips"), MB_OK | MB_ICONINFORMATION);
     }
 }
 

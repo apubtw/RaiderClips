@@ -1,17 +1,20 @@
 [package]
-name = "clip_local"
+name = "raider_clips"
 version = "1.0.0"
 edition = "2024"
-description = "ClipLocal: instant replay local para Windows"
+description = "RaiderClips: instant replay local para Windows"
 publish = false
 
 [[bin]]
-name = "ClipLocal"
+name = "RaiderClips"
 path = "src/main.rs"
 
 [[bin]]
-name = "ClipLocal-Setup"
+name = "RaiderClips-Setup"
 path = "src/bin/setup.rs"
+
+[build-dependencies]
+embed-resource = "3.0.6"
 
 [dependencies]
 base64 = "0.23.1"

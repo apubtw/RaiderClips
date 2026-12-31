@@ -8,6 +8,7 @@ mod config;
 mod discord;
 mod encoder;
 mod gpu;
+mod icon;
 mod log;
 mod mux;
 mod settings;
@@ -58,7 +59,7 @@ fn main() {
     if let Err(e) = start() {
         log::write(&e);
         unsafe {
-            MessageBoxW(None, &HSTRING::from(e), w!("ClipLocal"), MB_ICONERROR);
+            MessageBoxW(None, &HSTRING::from(e), w!("RaiderClips"), MB_ICONERROR);
         }
     }
 }
@@ -67,9 +68,9 @@ fn start() -> Result<(), String> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let mutex = CreateMutexW(None, false, w!("ClipLocalSingleInstance")).map_err(|e| e.message().to_string())?;
+        let mutex = CreateMutexW(None, false, w!("RaiderClipsSingleInstance")).map_err(|e| e.message().to_string())?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(running) = FindWindowW(w!("ClipLocal"), None) {
+            if let Ok(running) = FindWindowW(w!("RaiderClips"), None) {
                 let _ = PostMessageW(Some(running), WM_OPEN_SETTINGS, WPARAM(0), LPARAM(0));
             }
             return Ok(());
@@ -81,21 +82,23 @@ fn start() -> Result<(), String> {
     let config = config::load()?;
     std::fs::create_dir_all(&config.output).map_err(|e| e.to_string())?;
     log::init(config::data_dir().join("log.txt"));
-    log::write("ClipLocal iniciado");
+    log::write("RaiderClips iniciado");
 
     unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| e.message().to_string())?;
+        let instance = instance.into();
         let class = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
-            hInstance: instance.into(),
-            lpszClassName: w!("ClipLocal"),
+            hInstance: instance,
+            hIcon: icon::load_big(instance),
+            lpszClassName: w!("RaiderClips"),
             ..Default::default()
         };
         RegisterClassW(&class);
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class.lpszClassName,
-            w!("ClipLocal"),
+            w!("RaiderClips"),
             WINDOW_STYLE(0),
             0,
             0,
@@ -103,10 +106,11 @@ fn start() -> Result<(), String> {
             0,
             None,
             None,
-            Some(instance.into()),
+            Some(instance),
             None,
         )
         .map_err(|e| e.message().to_string())?;
+        icon::apply_window(hwnd, instance);
 
         let shared = Arc::new(Mutex::new(Buffer::new(config.replay_seconds)));
         let stop = Arc::new(AtomicBool::new(false));
@@ -160,6 +164,14 @@ fn start_workers(shared: Shared, config: Config, stop: Arc<AtomicBool>) {
     });
 }
 
+fn tray_icon() -> HICON {
+    unsafe {
+        GetModuleHandleW(None)
+            .map(|module| icon::load_small(module.into()))
+            .unwrap_or_default()
+    }
+}
+
 unsafe fn add_tray(hwnd: HWND, on: bool, recording: bool) {
     unsafe {
         let mut data = NOTIFYICONDATAW {
@@ -168,15 +180,15 @@ unsafe fn add_tray(hwnd: HWND, on: bool, recording: bool) {
             uID: 1,
             uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
             uCallbackMessage: WM_TRAY,
-            hIcon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+            hIcon: tray_icon(),
             ..Default::default()
         };
         let tip = if recording {
-            "ClipLocal: grabando"
+            "RaiderClips: grabando"
         } else if on {
-            "ClipLocal: activo"
+            "RaiderClips: activo"
         } else {
-            "ClipLocal: en pausa"
+            "RaiderClips: en pausa"
         };
         for (slot, c) in data.szTip.iter_mut().zip(tip.encode_utf16()) {
             *slot = c;

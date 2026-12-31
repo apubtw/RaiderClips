@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ClipLocal</title>
+  <title>RaiderClips</title>
   <style>
     @font-face {
       font-family: "Geist";
@@ -61,16 +61,21 @@
       background: var(--sidebar);
       border-right: 1px solid var(--border);
     }
-    .brand { padding: 0 10px; }
-    .brand small {
-      display: block;
-      color: var(--muted-foreground);
-      font-size: 11px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 10px;
+    }
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      object-fit: cover;
+      flex: 0 0 auto;
     }
     .brand h1 {
-      margin: 2px 0 0;
+      margin: 0;
       font-size: 20px;
       font-weight: 550;
       letter-spacing: -0.03em;
@@ -280,8 +285,8 @@
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
-        <small>Replay local</small>
-        <h1>ClipLocal</h1>
+        <img src="data:image/png;base64,{{ICON}}" alt="">
+        <h1>RaiderClips</h1>
       </div>
       <nav class="nav" aria-label="Secciones">
         <button class="nav-btn" data-page="record" aria-current="page">Grabación</button>
@@ -353,7 +358,7 @@
           <p class="lead">Inicio con Windows y carpeta de clips.</p>
           <article class="card">
             <div class="row">
-              <div><strong>Iniciar con Windows</strong><span>Abrir ClipLocal al entrar a la sesión.</span></div>
+              <div><strong>Iniciar con Windows</strong><span>Abrir RaiderClips al entrar a la sesión.</span></div>
               <button class="switch" id="autostart" role="switch" aria-checked="false" aria-label="Iniciar con Windows"></button>
             </div>
             <div class="row">

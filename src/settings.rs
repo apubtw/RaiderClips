@@ -1,5 +1,6 @@
 use crate::config::{self, Config};
 use crate::discord;
+use crate::icon;
 use crate::mux;
 use crate::thumb;
 use base64::Engine;
@@ -84,10 +85,12 @@ pub fn open(config: Config, on_save: fn(Config)) {
 fn run(config: Config) -> Result<(), String> {
     unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| e.message().to_string())?;
+        let instance = instance.into();
         let class = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
-            hInstance: instance.into(),
-            lpszClassName: w!("ClipLocalSettings"),
+            hInstance: instance,
+            hIcon: icon::load_big(instance),
+            lpszClassName: w!("RaiderClipsSettings"),
             hCursor: LoadCursorW(None, IDC_ARROW).map_err(|e| e.message().to_string())?,
             ..Default::default()
         };
@@ -107,7 +110,7 @@ fn run(config: Config) -> Result<(), String> {
         let hwnd = CreateWindowExW(
             WS_EX_APPWINDOW,
             class.lpszClassName,
-            w!("ClipLocal"),
+            w!("RaiderClips"),
             style,
             (screen_w - win_w) / 2,
             (screen_h - win_h) / 2,
@@ -115,10 +118,11 @@ fn run(config: Config) -> Result<(), String> {
             win_h,
             None,
             None,
-            Some(instance.into()),
+            Some(instance),
             None,
         )
         .map_err(|e| e.message().to_string())?;
+        icon::apply_window(hwnd, instance);
         *OPEN.lock().unwrap() = Some(hwnd.0 as isize);
         let html = page_html(&config);
         DRAFT.with(|draft| *draft.borrow_mut() = Some(config));
@@ -152,8 +156,10 @@ fn run(config: Config) -> Result<(), String> {
 
 fn page_html(config: &Config) -> String {
     let font = base64::engine::general_purpose::STANDARD.encode(include_bytes!("../assets/geist-latin.woff2"));
+    let icon = base64::engine::general_purpose::STANDARD.encode(include_bytes!("../assets/icon.png"));
     include_str!("../assets/ui.html")
         .replace("{{GEIST}}", &font)
+        .replace("{{ICON}}", &icon)
         .replace("{{STATE}}", &state_json(config))
         .replace("{{CLIPS}}", &clips_html(config))
 }

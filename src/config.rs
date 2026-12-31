@@ -46,7 +46,12 @@ pub fn data_dir() -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    local.join("ClipLocal")
+    let dir = local.join("RaiderClips");
+    let legacy = local.join("ClipLocal");
+    if !dir.exists() && legacy.exists() {
+        let _ = std::fs::rename(&legacy, &dir);
+    }
+    dir
 }
 
 pub fn load() -> Result<Config, String> {
@@ -71,7 +76,7 @@ pub fn save(cfg: &Config) -> Result<(), String> {
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| cfg.output.display().to_string());
     let text = format!(
-        "# ClipLocal\n\
+        "# RaiderClips\n\
          replay_seconds = {}\n\
          fps = {}\n\
          bitrate_mbps = {}\n\
@@ -208,6 +213,7 @@ fn set_autostart(on: bool) {
     unsafe {
         let key_path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
         if !on {
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key_path, w!("RaiderClips"));
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key_path, w!("ClipLocal"));
             return;
         }
@@ -219,7 +225,8 @@ fn set_autostart(on: bool) {
         let value = format!("\"{}\"", exe.display());
         let wide: Vec<u16> = value.encode_utf16().chain([0]).collect();
         let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
-        let _ = RegSetValueExW(key, w!("ClipLocal"), Some(0), REG_SZ, Some(bytes));
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key_path, w!("ClipLocal"));
+        let _ = RegSetValueExW(key, w!("RaiderClips"), Some(0), REG_SZ, Some(bytes));
         let _ = RegCloseKey(key);
         let _ = KEY_WRITE;
         let _: PCWSTR = PCWSTR::null();
