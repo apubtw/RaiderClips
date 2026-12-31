@@ -243,10 +243,10 @@ fn save_replay() {
         log::write("Todavía no hay video capturado.");
         return;
     };
+    sound::clip_saved();
     std::thread::spawn(move || match mux::save_replay(&folder, snapshot) {
         Ok(path) => {
             log::write(&format!("Replay guardado: {}", path.display()));
-            sound::clip_saved();
             settings::refresh_clips();
         }
         Err(e) => {

@@ -85,7 +85,7 @@ fn transcode(clip: &Path, copy: &Path, room: u64) -> Result<()> {
         MFCreateAttributes(&mut reading, 2)?;
         let reading = reading.unwrap();
         reading.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
-        reading.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+        reading.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 0)?;
         let reader = MFCreateSourceReaderFromURL(&HSTRING::from(clip), &reading)?;
 
         let (mut video_stream, mut audio_stream) = (None, None);
@@ -242,7 +242,17 @@ fn to_clipboard(path: &Path) -> Result<()> {
             None,
             None,
         )?;
-        OpenClipboard(Some(owner))?;
+        let mut opened = false;
+        for _ in 0..12 {
+            if OpenClipboard(Some(owner)).is_ok() {
+                opened = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        if !opened {
+            OpenClipboard(Some(owner))?;
+        }
         let result = (|| {
             EmptyClipboard()?;
             let memory = GlobalAlloc(GMEM_MOVEABLE, data.len())?;

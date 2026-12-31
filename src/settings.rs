@@ -22,20 +22,23 @@ use windows::core::{HSTRING, w};
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{Rect, WebView, WebViewBuilder};
 
-const ICON_COPY: &str = "<span class=\"swap\"><svg class=\"copy-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\"></rect><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"></path></svg><svg class=\"check\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>";
+const ICON_COPY: &str = "<span class=\"swap\"><svg class=\"copy-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\"></rect><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"></path></svg><progress class=\"loading-spinner spin\" aria-hidden=\"true\"></progress><svg class=\"check\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>";
 const ICON_EYE: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z\"></path><circle cx=\"12\" cy=\"12\" r=\"3\"></circle></svg>";
 const ICON_TRASH: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 6h18\"></path><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"></path><path d=\"M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6\"></path><path d=\"M10 11v6\"></path><path d=\"M14 11v6\"></path></svg>";
 const WM_IPC: u32 = WM_APP + 10;
 const WM_REFRESH: u32 = WM_APP + 11;
 const WM_COPIED: u32 = WM_APP + 12;
 const WM_CLIPS: u32 = WM_APP + 13;
+const WM_COPY_FAILED: u32 = WM_APP + 14;
 const WIDTH: i32 = 920;
 const HEIGHT: i32 = 640;
 
 static OPEN: Mutex<Option<isize>> = Mutex::new(None);
 static ON_SAVE: Mutex<Option<fn(Config)>> = Mutex::new(None);
 static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static COPIED: Mutex<Option<String>> = Mutex::new(None);
+static COPY_OK: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static COPY_ERR: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static COPYING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 thread_local! {
     static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
@@ -376,16 +379,34 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         }
         "discord" => {
             if let Some(path) = value.get("path").and_then(Value::as_str) {
+                let path_text = path.to_string();
+                {
+                    let mut copying = COPYING.lock().unwrap();
+                    if copying.iter().any(|item| item == &path_text) {
+                        return;
+                    }
+                    copying.push(path_text.clone());
+                }
                 let path = PathBuf::from(path);
                 let hwnd_bits = hwnd.0 as isize;
-                std::thread::spawn(move || match discord::copy_clip(&path) {
-                    Ok(_) => {
-                        *COPIED.lock().unwrap() = Some(path.to_string_lossy().into_owned());
-                        unsafe {
-                            let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_COPIED, WPARAM(0), LPARAM(0));
+                std::thread::spawn(move || {
+                    let result = discord::copy_clip(&path);
+                    COPYING.lock().unwrap().retain(|item| item != &path_text);
+                    match result {
+                        Ok(_) => {
+                            COPY_OK.lock().unwrap().push(path_text);
+                            unsafe {
+                                let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_COPIED, WPARAM(0), LPARAM(0));
+                            }
+                        }
+                        Err(e) => {
+                            crate::log::write(&e);
+                            COPY_ERR.lock().unwrap().push(path_text);
+                            unsafe {
+                                let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_COPY_FAILED, WPARAM(0), LPARAM(0));
+                            }
                         }
                     }
-                    Err(e) => crate::log::write(&e),
                 });
             }
         }
@@ -544,9 +565,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             LRESULT(0)
         }
         WM_COPIED => {
-            if let Some(path) = COPIED.lock().unwrap().take() {
+            let paths = std::mem::take(&mut *COPY_OK.lock().unwrap());
+            for path in paths {
                 eval(&format!(
                     "window.clipCopied({})",
+                    serde_json::to_string(&path).unwrap_or_else(|_| "\"\"".into())
+                ));
+            }
+            LRESULT(0)
+        }
+        WM_COPY_FAILED => {
+            let paths = std::mem::take(&mut *COPY_ERR.lock().unwrap());
+            for path in paths {
+                eval(&format!(
+                    "window.clipCopyFailed({})",
                     serde_json::to_string(&path).unwrap_or_else(|_| "\"\"".into())
                 ));
             }
