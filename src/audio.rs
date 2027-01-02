@@ -25,7 +25,8 @@ fn capture_loop(shared: &Shared, config: &Config, stop: &AtomicBool) -> Result<(
         while !stop.load(Ordering::Relaxed) {
             let mut system = speakers.read()?;
             if let Some(mic) = &mic {
-                let voice = mic.read()?;
+                let mut voice = mic.read()?;
+                apply_gain(&mut voice, config.mic_volume);
                 mix(&mut system, &voice);
             }
             if !system.is_empty() {
@@ -198,6 +199,62 @@ fn resample(input: &[u8], from: u32, to: u32) -> Vec<u8> {
         out.extend_from_slice(&input[at..at + 4]);
     }
     out
+}
+
+pub fn preview(volume: u32) -> std::result::Result<(Vec<u8>, bool), String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.message().to_string())?;
+        let mic = Device::open(&enumerator, eCapture, false).map_err(|e| e.message().to_string())?;
+        let need = AUDIO_RATE as usize * AUDIO_BLOCK as usize * 5 / 2;
+        let mut pcm = Vec::with_capacity(need);
+        let started = std::time::Instant::now();
+        while pcm.len() < need && started.elapsed() < std::time::Duration::from_secs(4) {
+            let chunk = mic.read().map_err(|e| e.message().to_string())?;
+            pcm.extend(chunk);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if pcm.len() < AUDIO_BLOCK as usize {
+            return Err("No se pudo usar el micrófono.".into());
+        }
+        let heard = pcm.chunks_exact(2).any(|sample| {
+            i16::from_le_bytes(sample.try_into().unwrap()).unsigned_abs() > 400
+        });
+        apply_gain(&mut pcm, volume);
+        Ok((wav_stereo(AUDIO_RATE as u32, &pcm), heard))
+    }
+}
+
+fn apply_gain(pcm: &mut [u8], volume: u32) {
+    let gain = volume.min(100) as i32;
+    if gain == 100 {
+        return;
+    }
+    for sample in pcm.chunks_exact_mut(2) {
+        let value = i16::from_le_bytes(sample.try_into().unwrap()) as i32;
+        let next = (value * gain / 100).clamp(-32768, 32767) as i16;
+        sample.copy_from_slice(&next.to_le_bytes());
+    }
+}
+
+fn wav_stereo(rate: u32, pcm: &[u8]) -> Vec<u8> {
+    let data_len = pcm.len() as u32;
+    let mut wav = Vec::with_capacity(44 + pcm.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * 4).to_le_bytes());
+    wav.extend_from_slice(&4u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.extend_from_slice(pcm);
+    wav
 }
 
 fn mix(system: &mut Vec<u8>, mic: &[u8]) {

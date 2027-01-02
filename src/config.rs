@@ -17,6 +17,7 @@ pub struct Config {
     pub fps: u32,
     pub bitrate_mbps: u32,
     pub mic: bool,
+    pub mic_volume: u32,
     pub save_key: Hotkey,
     pub record_key: Hotkey,
     pub discord_key: Hotkey,
@@ -33,6 +34,7 @@ impl Config {
             fps: 60,
             bitrate_mbps: 20,
             mic: false,
+            mic_volume: 100,
             save_key: parse_hotkey("Ctrl+F10").unwrap(),
             record_key: parse_hotkey("Ctrl+F9").unwrap(),
             discord_key: parse_hotkey("Ctrl+F7").unwrap(),
@@ -66,7 +68,11 @@ pub fn load() -> Result<Config, String> {
         return Ok(cfg);
     }
     let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    parse(&text, &dir)
+    let cfg = parse(&text, &dir)?;
+    if cfg.start_with_windows {
+        set_autostart(true);
+    }
+    Ok(cfg)
 }
 
 pub fn save(cfg: &Config) -> Result<(), String> {
@@ -83,6 +89,7 @@ pub fn save(cfg: &Config) -> Result<(), String> {
          fps = {}\n\
          bitrate_mbps = {}\n\
          mic = {}\n\
+         mic_volume = {}\n\
          save_key = {}\n\
          record_key = {}\n\
          discord_key = {}\n\
@@ -94,6 +101,7 @@ pub fn save(cfg: &Config) -> Result<(), String> {
         cfg.fps,
         cfg.bitrate_mbps,
         if cfg.mic { "on" } else { "off" },
+        cfg.mic_volume,
         cfg.save_key.text,
         cfg.record_key.text,
         cfg.discord_key.text,
@@ -142,6 +150,13 @@ fn parse(text: &str, base: &Path) -> Result<Config, String> {
                     .ok_or("bitrate_mbps debe estar entre 2 y 80")?
             }
             "mic" => cfg.mic = value == "on",
+            "mic_volume" => {
+                cfg.mic_volume = value
+                    .parse()
+                    .ok()
+                    .filter(|n| (0..=100).contains(n))
+                    .ok_or("mic_volume debe estar entre 0 y 100")?
+            }
             "save_key" => cfg.save_key = parse_hotkey(value)?,
             "record_key" => cfg.record_key = parse_hotkey(value)?,
             "discord_key" => cfg.discord_key = parse_hotkey(value)?,
@@ -233,7 +248,7 @@ fn set_autostart(on: bool) {
         if RegCreateKeyW(HKEY_CURRENT_USER, key_path, &mut key).is_err() {
             return;
         }
-        let value = format!("\"{}\"", exe.display());
+        let value = format!("\"{}\" --tray", exe.display());
         let wide: Vec<u16> = value.encode_utf16().chain([0]).collect();
         let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key_path, w!("ClipLocal"));

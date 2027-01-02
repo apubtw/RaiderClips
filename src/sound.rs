@@ -11,15 +11,18 @@ pub fn play(volume: u32) {
         return;
     }
     std::thread::spawn(move || {
-        let wav = clip_beep(volume.min(100));
-        unsafe {
-            let _ = PlaySoundW(
-                PCWSTR(wav.as_ptr() as *const u16),
-                None,
-                SND_MEMORY | SND_SYNC | SND_NODEFAULT,
-            );
-        }
+        play_wav(&clip_beep(volume.min(100)));
     });
+}
+
+pub fn play_wav(wav: &[u8]) {
+    unsafe {
+        let _ = PlaySoundW(
+            PCWSTR(wav.as_ptr() as *const u16),
+            None,
+            SND_MEMORY | SND_SYNC | SND_NODEFAULT,
+        );
+    }
 }
 
 fn clip_beep(volume: u32) -> Vec<u8> {

@@ -1,6 +1,6 @@
 [package]
 name = "raider_clips"
-version = "1.1.1"
+version = "1.1.2"
 edition = "2024"
 description = "RaiderClips: instant replay local para Windows"
 publish = false

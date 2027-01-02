@@ -16,17 +16,18 @@ mod mux;
 mod settings;
 mod sound;
 mod thumb;
+mod trim;
 mod update;
 
 use buffer::{Buffer, Shared};
 use config::Config;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use windows::Win32::Foundation::*;
 use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFShutdown, MFStartup};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::{CreateMutexW, Sleep};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_SYSTEM_AWARE, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
 use windows::Win32::UI::Shell::*;
@@ -57,6 +58,37 @@ fn hwnd_of(app: &App) -> HWND {
 }
 
 static APP: Mutex<Option<App>> = Mutex::new(None);
+static INSTANCE_MUTEX: AtomicIsize = AtomicIsize::new(0);
+
+fn launched_to_tray() -> bool {
+    std::env::args().any(|arg| arg.eq_ignore_ascii_case("--tray") || arg.eq_ignore_ascii_case("/tray"))
+}
+
+fn claim_instance() -> Result<bool, String> {
+    unsafe {
+        let mutex = CreateMutexW(None, true, w!("Local\\RaiderClipsSingleInstance")).map_err(|e| e.message().to_string())?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return Ok(false);
+        }
+        INSTANCE_MUTEX.store(mutex.0 as isize, Ordering::SeqCst);
+        Ok(true)
+    }
+}
+
+fn activate_running(open_settings: bool) {
+    unsafe {
+        for _ in 0..40 {
+            if let Ok(running) = FindWindowW(w!("RaiderClips"), None) {
+                if open_settings {
+                    let _ = AllowSetForegroundWindow(ASFW_ANY);
+                    let _ = PostMessageW(Some(running), WM_OPEN_SETTINGS, WPARAM(0), LPARAM(0));
+                }
+                return;
+            }
+            Sleep(50);
+        }
+    }
+}
 
 fn main() {
     if let Err(e) = start() {
@@ -68,17 +100,14 @@ fn main() {
 }
 
 fn start() -> Result<(), String> {
+    let tray_only = launched_to_tray();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let mutex = CreateMutexW(None, false, w!("RaiderClipsSingleInstance")).map_err(|e| e.message().to_string())?;
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(running) = FindWindowW(w!("RaiderClips"), None) {
-                let _ = PostMessageW(Some(running), WM_OPEN_SETTINGS, WPARAM(0), LPARAM(0));
-            }
+        if !claim_instance()? {
+            activate_running(!tray_only);
             return Ok(());
         }
-        let _ = mutex;
         MFStartup(MF_VERSION, MFSTARTUP_FULL).map_err(|e| e.message().to_string())?;
     }
 
@@ -129,7 +158,9 @@ fn start() -> Result<(), String> {
         register_hotkeys(hwnd, &config);
         game::start_watch();
         start_workers(shared, config, stop.clone());
-        settings::open(config::load().unwrap_or_else(|_| config::Config::defaults(&config::data_dir())), apply_config);
+        if !tray_only {
+            settings::open(config::load().unwrap_or_else(|_| config::Config::defaults(&config::data_dir())), apply_config);
+        }
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {

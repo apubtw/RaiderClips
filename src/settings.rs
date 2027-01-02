@@ -3,13 +3,16 @@ use crate::discord;
 use crate::game;
 use crate::icon;
 use crate::mux;
+use crate::audio;
 use crate::sound;
 use crate::thumb;
+use crate::trim;
 use crate::update;
 use base64::Engine;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::num::NonZeroIsize;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
@@ -17,8 +20,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
-    SIGDN_FILESYSPATH,
+    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, ILFree, IShellItem, SHCreateItemFromParsingName,
+    SHOpenFolderAndSelectItems, SHParseDisplayName, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, w};
@@ -28,12 +31,15 @@ use wry::{Rect, WebView, WebViewBuilder};
 const ICON_COPY: &str = "<span class=\"swap\"><svg class=\"copy-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\"></rect><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"></path></svg><progress class=\"loading-spinner spin\" aria-hidden=\"true\"></progress><svg class=\"check\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>";
 const ICON_EYE: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z\"></path><circle cx=\"12\" cy=\"12\" r=\"3\"></circle></svg>";
 const ICON_TRASH: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 6h18\"></path><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"></path><path d=\"M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6\"></path><path d=\"M10 11v6\"></path><path d=\"M14 11v6\"></path></svg>";
+const ICON_FOLDER: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"></path></svg>";
 const WM_IPC: u32 = WM_APP + 10;
 const WM_REFRESH: u32 = WM_APP + 11;
 const WM_COPIED: u32 = WM_APP + 12;
 const WM_CLIPS: u32 = WM_APP + 13;
 const WM_COPY_FAILED: u32 = WM_APP + 14;
 const WM_UPDATE: u32 = WM_APP + 15;
+const WM_TRIM: u32 = WM_APP + 16;
+const WM_MIC: u32 = WM_APP + 17;
 const WIDTH: i32 = 920;
 const HEIGHT: i32 = 640;
 
@@ -45,6 +51,10 @@ static COPY_ERR: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static COPYING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static UPDATE_JSON: Mutex<Option<String>> = Mutex::new(None);
 static UPDATE_BUSY: Mutex<bool> = Mutex::new(false);
+static TRIM_JSON: Mutex<Option<String>> = Mutex::new(None);
+static TRIM_BUSY: Mutex<bool> = Mutex::new(false);
+static MIC_JSON: Mutex<Option<String>> = Mutex::new(None);
+static MIC_BUSY: Mutex<bool> = Mutex::new(false);
 
 thread_local! {
     static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
@@ -142,7 +152,7 @@ fn run(config: Config) -> Result<(), String> {
             .with_hotkeys_zoom(false)
             .with_background_color((255, 255, 255, 255))
             .with_asynchronous_custom_protocol("clipthumb".into(), |_id, request, responder| {
-                std::thread::spawn(move || responder.respond(thumb_response(&request)));
+                std::thread::spawn(move || responder.respond(media_response(&request)));
             })
             .with_ipc_handler(move |request| {
                 PENDING.lock().unwrap().push(request.body().clone());
@@ -189,9 +199,10 @@ fn clips_html(config: &Config) -> String {
             let src = html_escape(&thumb_src(&path));
             let copy_label = html_escape(&format!("Copiar {raw_name}"));
             let view_label = html_escape(&format!("Ver {raw_name}"));
+            let reveal_label = html_escape(&format!("Mostrar {raw_name} en el Explorador"));
             let delete_label = html_escape(&format!("Borrar {raw_name}"));
             format!(
-                "<article class=\"clip\" data-game=\"{game_name}\"><img src=\"{src}\" alt=\"\" width=\"240\" height=\"135\"><button type=\"button\" class=\"icon-btn copy\" data-cmd=\"discord\" data-path=\"{full}\" aria-label=\"{copy_label}\">{ICON_COPY}</button><h3>{name}</h3><p>{game_name} · {size:.1} MB</p><footer class=\"clip-actions\"><button type=\"button\" class=\"icon-btn\" data-cmd=\"open\" data-path=\"{full}\" aria-label=\"{view_label}\">{ICON_EYE}</button><button type=\"button\" class=\"icon-btn danger\" data-cmd=\"delete\" data-path=\"{full}\" aria-label=\"{delete_label}\">{ICON_TRASH}</button></footer></article>"
+                "<article class=\"clip\" data-game=\"{game_name}\"><img src=\"{src}\" alt=\"\" width=\"240\" height=\"135\"><button type=\"button\" class=\"icon-btn copy\" data-cmd=\"discord\" data-path=\"{full}\" aria-label=\"{copy_label}\">{ICON_COPY}</button><h3>{name}</h3><p>{game_name} · {size:.1} MB</p><footer class=\"clip-actions\"><button type=\"button\" class=\"icon-btn\" data-cmd=\"open\" data-path=\"{full}\" aria-label=\"{view_label}\">{ICON_EYE}</button><button type=\"button\" class=\"icon-btn\" data-cmd=\"reveal\" data-path=\"{full}\" aria-label=\"{reveal_label}\">{ICON_FOLDER}</button><button type=\"button\" class=\"icon-btn danger\" data-cmd=\"delete\" data-path=\"{full}\" aria-label=\"{delete_label}\">{ICON_TRASH}</button></footer></article>"
             )
         })
         .collect()
@@ -266,6 +277,95 @@ fn allowed_clip(path: &std::path::Path) -> bool {
         && file
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("mp4"))
+}
+
+fn media_response(request: &wry::http::Request<Vec<u8>>) -> wry::http::Response<Vec<u8>> {
+    let uri = request.uri().to_string();
+    if uri.contains("/video?") {
+        return video_response(request);
+    }
+    thumb_response(request)
+}
+
+fn video_response(request: &wry::http::Request<Vec<u8>>) -> wry::http::Response<Vec<u8>> {
+    let uri = request.uri().to_string();
+    let Some(raw) = query_param(&uri, "path") else {
+        return empty_thumb(400);
+    };
+    let path = PathBuf::from(raw);
+    if !allowed_clip(&path) {
+        return empty_thumb(403);
+    }
+    let Ok(mut file) = std::fs::File::open(&path) else {
+        return empty_thumb(404);
+    };
+    let Ok(len) = file.seek(SeekFrom::End(0)) else {
+        return empty_thumb(500);
+    };
+    if file.seek(SeekFrom::Start(0)).is_err() {
+        return empty_thumb(500);
+    }
+    const MAX_LEN: u64 = 2 * 1024 * 1024;
+    if let Some(range) = request.headers().get("range").and_then(|value| value.to_str().ok()) {
+        let Some((start, mut end)) = parse_range(range, len) else {
+            return wry::http::Response::builder()
+                .status(416)
+                .header("Content-Range", format!("bytes */{len}"))
+                .body(Vec::new())
+                .unwrap();
+        };
+        end = start + (end - start).min(len - start).min(MAX_LEN - 1);
+        let bytes_to_read = (end + 1 - start) as usize;
+        let mut buf = vec![0u8; bytes_to_read];
+        if file.seek(SeekFrom::Start(start)).is_err() || file.read_exact(&mut buf).is_err() {
+            return empty_thumb(500);
+        }
+        return wry::http::Response::builder()
+            .status(206)
+            .header("Content-Type", "video/mp4")
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Range", format!("bytes {start}-{end}/{len}"))
+            .header("Content-Length", bytes_to_read.to_string())
+            .header("Cache-Control", "no-store")
+            .body(buf)
+            .unwrap();
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return empty_thumb(500);
+    }
+    wry::http::Response::builder()
+        .header("Content-Type", "video/mp4")
+        .header("Accept-Ranges", "bytes")
+        .header("Content-Length", len.to_string())
+        .header("Cache-Control", "no-store")
+        .body(buf)
+        .unwrap()
+}
+
+fn parse_range(header: &str, len: u64) -> Option<(u64, u64)> {
+    if len == 0 {
+        return None;
+    }
+    let spec = header.strip_prefix("bytes=")?.split(',').next()?.trim();
+    if let Some(suffix) = spec.strip_prefix('-') {
+        let take = suffix.parse::<u64>().ok()?.min(len);
+        return Some((len - take, len - 1));
+    }
+    let (start_text, end_text) = spec.split_once('-')?;
+    let start = start_text.parse::<u64>().ok()?;
+    if start >= len {
+        return None;
+    }
+    let end = if end_text.is_empty() {
+        len - 1
+    } else {
+        end_text.parse::<u64>().ok()?.min(len - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
 }
 
 fn thumb_response(request: &wry::http::Request<Vec<u8>>) -> wry::http::Response<Vec<u8>> {
@@ -347,6 +447,7 @@ fn state_json(config: &Config) -> String {
         "fps": config.fps,
         "bitrate_mbps": config.bitrate_mbps,
         "mic": config.mic,
+        "mic_volume": config.mic_volume,
         "save_key": config.save_key.text,
         "record_key": config.record_key.text,
         "discord_key": config.discord_key.text,
@@ -404,6 +505,12 @@ fn handle_ipc(hwnd: HWND, body: &str) {
         "open" => {
             if let Some(path) = value.get("path").and_then(Value::as_str) {
                 open_path(path);
+            }
+        }
+        "trim" => start_trim(hwnd, &value),
+        "reveal" => {
+            if let Some(path) = value.get("path").and_then(Value::as_str) {
+                reveal_path(path);
             }
         }
         "discord" => {
@@ -476,6 +583,10 @@ fn handle_ipc(hwnd: HWND, body: &str) {
             let volume = value.get("volume").and_then(Value::as_u64).unwrap_or(25) as u32;
             sound::play(volume.min(100));
         }
+        "mic_test" => {
+            let volume = value.get("volume").and_then(Value::as_u64).unwrap_or(100) as u32;
+            start_mic_test(hwnd, volume.min(100));
+        }
         "check_update" => start_update(hwnd, false),
         "install_update" => start_update(hwnd, true),
         "hotkey" => {
@@ -525,6 +636,7 @@ fn config_from_json(value: Option<&Value>) -> Option<Config> {
     config.fps = value.get("fps")?.as_u64()? as u32;
     config.bitrate_mbps = value.get("bitrate_mbps")?.as_u64()? as u32;
     config.mic = value.get("mic")?.as_bool()?;
+    config.mic_volume = value.get("mic_volume")?.as_u64()? as u32;
     config.start_with_windows = value.get("start_with_windows")?.as_bool()?;
     config.beep_volume = value.get("beep_volume")?.as_u64()? as u32;
     if let Some(output) = value.get("output").and_then(Value::as_str) {
@@ -534,11 +646,91 @@ fn config_from_json(value: Option<&Value>) -> Option<Config> {
         || !(15..=144).contains(&config.fps)
         || !(2..=80).contains(&config.bitrate_mbps)
         || config.beep_volume > 100
+        || config.mic_volume > 100
     {
         crate::log::write("Hay un valor fuera de rango.");
         return None;
     }
     Some(config)
+}
+
+fn start_mic_test(hwnd: HWND, volume: u32) {
+    {
+        let mut busy = MIC_BUSY.lock().unwrap();
+        if *busy {
+            return;
+        }
+        *busy = true;
+    }
+    let hwnd_bits = hwnd.0 as isize;
+    std::thread::spawn(move || {
+        let payload = match audio::preview(volume) {
+            Ok((wav, heard)) => {
+                sound::play_wav(&wav);
+                serde_json::json!({
+                    "ok": true,
+                    "heard": heard,
+                    "message": if heard {
+                        "Prueba de micrófono lista."
+                    } else {
+                        "No se detectó señal del micrófono."
+                    },
+                })
+            }
+            Err(e) => {
+                crate::log::write(&format!("Micrófono: {e}"));
+                serde_json::json!({
+                    "ok": false,
+                    "heard": false,
+                    "message": "No se pudo usar el micrófono.",
+                })
+            }
+        };
+        *MIC_JSON.lock().unwrap() = Some(payload.to_string());
+        *MIC_BUSY.lock().unwrap() = false;
+        unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_MIC, WPARAM(0), LPARAM(0));
+        }
+    });
+}
+
+fn start_trim(hwnd: HWND, value: &Value) {
+    let Some(path) = value.get("path").and_then(Value::as_str) else { return };
+    let start = value.get("start").and_then(Value::as_f64).unwrap_or(0.0);
+    let end = value.get("end").and_then(Value::as_f64).unwrap_or(0.0);
+    let path = PathBuf::from(path);
+    if !allowed_clip(&path) {
+        return;
+    }
+    {
+        let mut busy = TRIM_BUSY.lock().unwrap();
+        if *busy {
+            return;
+        }
+        *busy = true;
+    }
+    let hwnd_bits = hwnd.0 as isize;
+    std::thread::spawn(move || {
+        let payload = match trim::replace(&path, start, end) {
+            Ok(()) => serde_json::json!({
+                "ok": true,
+                "path": path.to_string_lossy(),
+            }),
+            Err(e) => {
+                crate::log::write(&format!("Recorte: {e}"));
+                serde_json::json!({
+                    "ok": false,
+                    "path": path.to_string_lossy(),
+                    "message": "No se pudo recortar el clip.",
+                })
+            }
+        };
+        *TRIM_JSON.lock().unwrap() = Some(payload.to_string());
+        *TRIM_BUSY.lock().unwrap() = false;
+        unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_TRIM, WPARAM(0), LPARAM(0));
+        }
+    });
 }
 
 fn start_update(hwnd: HWND, install: bool) {
@@ -604,6 +796,21 @@ fn open_path(path: &str) {
     }
 }
 
+fn reveal_path(path: &str) {
+    let path = PathBuf::from(path);
+    if !allowed_clip(&path) {
+        return;
+    }
+    unsafe {
+        let mut pidl = std::ptr::null_mut();
+        if SHParseDisplayName(&HSTRING::from(path.as_os_str()), None, &mut pidl, 0, None).is_err() {
+            return;
+        }
+        let _ = SHOpenFolderAndSelectItems(pidl, None, 0);
+        ILFree(Some(pidl as *const _));
+    }
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_SIZE => {
@@ -648,6 +855,21 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_UPDATE => {
             if let Some(payload) = UPDATE_JSON.lock().unwrap().take() {
                 eval(&format!("window.clipUpdate({payload})"));
+            }
+            LRESULT(0)
+        }
+        WM_MIC => {
+            if let Some(payload) = MIC_JSON.lock().unwrap().take() {
+                eval(&format!("window.clipMicTest({payload})"));
+            }
+            LRESULT(0)
+        }
+        WM_TRIM => {
+            if let Some(payload) = TRIM_JSON.lock().unwrap().take() {
+                eval(&format!("window.clipTrimmed({payload})"));
+            }
+            if let Some(output) = DRAFT.with(|draft| draft.borrow().as_ref().map(|config| config.output.clone())) {
+                eval(&format!("window.clipClips({})", clips_json(&output)));
             }
             LRESULT(0)
         }

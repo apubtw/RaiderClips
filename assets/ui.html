@@ -36,7 +36,7 @@
       font-family: "Geist", "Segoe UI", sans-serif;
       font-size: 14px;
     }
-    button, .nav-btn, .switch, .stepper button, .hotkey, .volume input[type="range"] { cursor: pointer; }
+    button, .nav-btn, .switch, .stepper button, .hotkey, .volume input[type="range"], .trim input[type="range"], .player-volume input[type="range"] { cursor: pointer; }
     button {
       font: inherit;
       border: 0;
@@ -226,7 +226,7 @@
     }
     .clip-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(150px, 158px));
+      grid-template-columns: repeat(auto-fill, minmax(158px, 168px));
       gap: 12px;
     }
     .clip {
@@ -368,6 +368,205 @@
       border-top: 1px solid var(--border);
     }
     .hidden { display: none !important; }
+    #editor {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      background: color-mix(in oklch, black 45%, transparent);
+    }
+    .editor-panel {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      width: min(880px, calc(100vw - 32px));
+      max-height: calc(100vh - 32px);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) * 1.4);
+      background: var(--background);
+      color: var(--foreground);
+    }
+    .editor-head, .editor-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+    }
+    .editor-head { border-bottom: 1px solid var(--border); }
+    .editor-foot { border-top: 1px solid var(--border); }
+    .editor-head h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 550;
+      letter-spacing: -0.03em;
+    }
+    .player {
+      display: grid;
+      min-height: 0;
+      background: #111;
+    }
+    .player video {
+      display: block;
+      width: 100%;
+      height: min(52vh, 420px);
+      background: #111;
+      object-fit: contain;
+    }
+    .player-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--background);
+      border-top: 1px solid var(--border);
+    }
+    .player-btn {
+      width: 32px;
+      height: 32px;
+    }
+    .player-btn svg { width: 16px; height: 16px; pointer-events: none; }
+    .player-btn .icon-pause,
+    .player-btn[data-state="playing"] .icon-play,
+    .player-mute .icon-muted,
+    .player-mute[data-state="muted"] .icon-volume,
+    .player-full .icon-exit,
+    .player-full[data-state="on"] .icon-enter { display: none; }
+    .player-btn[data-state="playing"] .icon-pause,
+    .player-mute[data-state="muted"] .icon-muted,
+    .player-full[data-state="on"] .icon-exit { display: block; }
+    .player-volume {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-right: auto;
+    }
+    .player-volume input[type="range"] {
+      width: 112px;
+      accent-color: var(--primary);
+    }
+    .player-volume input[type="range"]:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 4px;
+    }
+    .player:fullscreen,
+    .player.player-full {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+    .player:fullscreen video,
+    .player.player-full video {
+      width: 100%;
+      height: 100%;
+    }
+    .player.player-full {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+    }
+    .trim {
+      display: grid;
+      gap: 8px;
+      width: 100%;
+      padding: 14px 16px 4px;
+    }
+    .trim-times {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted-foreground);
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+    }
+    .film {
+      --start: 0%;
+      --end: 100%;
+      --play: 0%;
+      position: relative;
+      height: 76px;
+      overflow: hidden;
+      border-radius: 8px;
+      background: #111;
+      touch-action: none;
+      user-select: none;
+      cursor: pointer;
+    }
+    .film[data-busy] { pointer-events: none; opacity: 0.7; }
+    .film canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #111;
+    }
+    .film-dim, .film-select, .film-play {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      pointer-events: none;
+    }
+    .film-dim { background: color-mix(in oklch, black 58%, transparent); }
+    .film-dim-left { left: 0; width: var(--start); }
+    .film-dim-right { left: var(--end); right: 0; }
+    .film-select {
+      left: var(--start);
+      width: calc(var(--end) - var(--start));
+      border: 2px solid #fff;
+      box-shadow: inset 0 0 0 1px color-mix(in oklch, black 40%, transparent);
+    }
+    .film-play {
+      left: var(--play);
+      width: 2px;
+      margin-left: -1px;
+      background: #fff;
+      box-shadow: 0 0 0 1px color-mix(in oklch, black 50%, transparent);
+    }
+    .film-handle {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      z-index: 2;
+      width: 16px;
+      padding: 0;
+      border: 0;
+      background: #fff;
+      color: #111;
+      box-shadow: 0 0 0 1px color-mix(in oklch, black 45%, transparent);
+      cursor: ew-resize;
+    }
+    .film-handle::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 2px;
+      height: 18px;
+      transform: translate(-50%, -50%);
+      border-left: 1px solid currentColor;
+      border-right: 1px solid currentColor;
+    }
+    .film-handle:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 2px;
+    }
+    .film-handle.start { left: var(--start); }
+    .film-handle.end { left: var(--end); transform: translateX(-100%); }
+    .film-probe {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .editor-status {
+      margin: 0;
+      min-height: 1.2em;
+      color: var(--muted-foreground);
+      font-size: 13px;
+    }
+    .editor-actions { display: flex; gap: 8px; }
   </style>
 </head>
 <body>
@@ -432,6 +631,15 @@
               <button class="switch" id="mic" role="switch" aria-checked="false" aria-label="Micrófono"></button>
             </div>
             <div class="row">
+              <div><strong>Volumen del micrófono</strong><span>Nivel de la voz al grabar y al probar.</span></div>
+              <div class="volume">
+                <label class="hidden" for="mic_volume">Volumen del micrófono</label>
+                <input type="range" id="mic_volume" min="0" max="100" step="5" value="100" aria-valuetext="100 %">
+                <div class="value" id="mic_volume_label">100 %</div>
+                <button class="btn" id="mic_test" type="button">Probar</button>
+              </div>
+            </div>
+            <div class="row">
               <div><strong>Aviso al clip</strong><span>Volumen del bip al guardar un clip.</span></div>
               <div class="volume">
                 <label class="hidden" for="beep_volume">Volumen del aviso</label>
@@ -441,6 +649,7 @@
               </div>
             </div>
           </article>
+          <p class="path" id="mic_status"></p>
         </section>
         <section class="page hidden" data-page="hotkeys">
           <h2>Atajos</h2>
@@ -482,6 +691,60 @@
       </footer>
     </section>
   </div>
+  <div id="editor" class="hidden" role="dialog" aria-modal="true" aria-labelledby="editor-title">
+    <div class="editor-panel">
+      <div class="editor-head">
+        <h1 id="editor-title">Editor de clip</h1>
+        <button class="btn" id="editor_close" type="button">Cerrar</button>
+      </div>
+      <div>
+        <div class="player" id="player">
+          <video id="editor_video" width="800" height="450" preload="metadata" playsinline></video>
+          <div class="player-bar">
+            <button type="button" class="icon-btn player-btn" id="player_play" aria-label="Reproducir" data-state="paused">
+              <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M8 5.5v13l11-6.5z"></path></svg>
+              <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
+            </button>
+            <div class="player-volume">
+              <button type="button" class="icon-btn player-btn player-mute" id="player_mute" aria-label="Silenciar" data-state="high">
+                <svg class="icon-volume" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M18.5 5.5a9 9 0 0 1 0 13"></path></svg>
+                <svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"></path><path d="m22 9-6 6"></path><path d="m16 9 6 6"></path></svg>
+              </button>
+              <label class="hidden" for="player_volume">Volumen</label>
+              <input type="range" id="player_volume" min="0" max="100" step="1" value="100" aria-valuetext="100 %">
+            </div>
+            <button type="button" class="icon-btn player-btn player-full" id="player_full" aria-label="Pantalla completa" data-state="off">
+              <svg class="icon-enter" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M16 3h3a2 2 0 0 1 2 2v3"></path><path d="M8 21H5a2 2 0 0 1-2-2v-3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg>
+              <svg class="icon-exit" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3"></path><path d="M16 3v3a2 2 0 0 0 2 2h3"></path><path d="M8 21v-3a2 2 0 0 0-2-2H3"></path><path d="M16 21v-3a2 2 0 0 1 2-2h3"></path></svg>
+            </button>
+          </div>
+        </div>
+        <div class="trim">
+          <div class="trim-times">
+            <span id="trim_start_label">0:00</span>
+            <span id="trim_end_label">0:00</span>
+          </div>
+          <div class="film" id="film">
+            <canvas id="film_canvas" width="800" height="76"></canvas>
+            <div class="film-dim film-dim-left"></div>
+            <div class="film-dim film-dim-right"></div>
+            <div class="film-select"></div>
+            <div class="film-play"></div>
+            <button type="button" class="film-handle start" id="film_start" aria-label="Inicio del recorte"></button>
+            <button type="button" class="film-handle end" id="film_end" aria-label="Fin del recorte"></button>
+          </div>
+          <video id="film_probe" class="film-probe" muted preload="auto" playsinline></video>
+          <p class="editor-status" id="editor_status"></p>
+        </div>
+      </div>
+      <div class="editor-foot">
+        <p class="editor-status" id="editor_name"></p>
+        <div class="editor-actions">
+          <button class="btn primary" id="trim_save" type="button">Guardar recorte</button>
+        </div>
+      </div>
+    </div>
+  </div>
   <script>
     window.__INITIAL__ = {{STATE}};
     let page = "record";
@@ -497,6 +760,7 @@
         fps: src.fps,
         bitrate_mbps: src.bitrate_mbps,
         mic: !!src.mic,
+        mic_volume: Number(src.mic_volume ?? 100),
         start_with_windows: !!src.start_with_windows,
         beep_volume: Number(src.beep_volume ?? 25),
         output: src.output || "",
@@ -538,6 +802,11 @@
       document.getElementById("bitrate_mbps").textContent = state.bitrate_mbps + " Mbps";
       document.getElementById("mic").setAttribute("aria-checked", String(!!state.mic));
       document.getElementById("autostart").setAttribute("aria-checked", String(!!state.start_with_windows));
+      const micVolume = Number(state.mic_volume ?? 100);
+      const micSlider = document.getElementById("mic_volume");
+      micSlider.value = String(micVolume);
+      micSlider.setAttribute("aria-valuetext", micVolume + " %");
+      document.getElementById("mic_volume_label").textContent = micVolume + " %";
       const volume = Number(state.beep_volume ?? 25);
       const slider = document.getElementById("beep_volume");
       slider.value = String(volume);
@@ -561,6 +830,7 @@
       copy: '<svg class="copy-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
       spin: '<progress class="loading-spinner spin" aria-hidden="true"></progress>',
       eye: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>',
+      folder: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>',
       trash: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>',
       check: '<svg class="check" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>'
     };
@@ -722,6 +992,7 @@
         actions.className = "clip-actions";
         actions.append(
           clipIcon("open", "Ver " + clip.name, ICONS.eye, "", clip.path),
+          clipIcon("reveal", "Mostrar " + clip.name + " en el Explorador", ICONS.folder, "", clip.path),
           clipIcon("delete", "Borrar " + clip.name, ICONS.trash, "danger", clip.path)
         );
         row.append(name, size, actions);
@@ -775,6 +1046,374 @@
       install.classList.toggle("hidden", !(info && info.can_install));
     };
 
+    const editor = document.getElementById("editor");
+    const editorVideo = document.getElementById("editor_video");
+    const player = document.getElementById("player");
+    const playerPlay = document.getElementById("player_play");
+    const playerMute = document.getElementById("player_mute");
+    const playerVolume = document.getElementById("player_volume");
+    const playerFull = document.getElementById("player_full");
+    const film = document.getElementById("film");
+    const filmProbe = document.getElementById("film_probe");
+    const filmStart = document.getElementById("film_start");
+    const filmEnd = document.getElementById("film_end");
+    let editorPath = "";
+    let editorBusy = false;
+    let trimIn = 0;
+    let trimOut = 1;
+    let trimDuration = 1;
+    let stripToken = 0;
+    let filmDrag = null;
+    let lastVolume = 1;
+    let seekWait = null;
+
+    function formatTime(value) {
+      const total = Math.max(0, Number(value) || 0);
+      const minutes = Math.floor(total / 60);
+      const seconds = Math.floor(total % 60);
+      return minutes + ":" + String(seconds).padStart(2, "0");
+    }
+
+    function paintTrim() {
+      const duration = trimDuration || 1;
+      const start = Math.min(trimIn, trimOut) / duration * 100;
+      const end = Math.max(trimIn, trimOut) / duration * 100;
+      const play = Math.min(editorVideo.currentTime || 0, duration) / duration * 100;
+      film.style.setProperty("--start", start + "%");
+      film.style.setProperty("--end", end + "%");
+      film.style.setProperty("--play", play + "%");
+      document.getElementById("trim_start_label").textContent = formatTime(trimIn);
+      document.getElementById("trim_end_label").textContent = formatTime(trimOut);
+      filmStart.setAttribute("aria-valuetext", formatTime(trimIn));
+      filmEnd.setAttribute("aria-valuetext", formatTime(trimOut));
+    }
+
+    function seekProbe(video, time) {
+      return new Promise((resolve) => {
+        const done = () => {
+          video.removeEventListener("seeked", done);
+          resolve();
+        };
+        video.addEventListener("seeked", done);
+        const limit = Math.max(0, (video.duration || time) - 0.05);
+        video.currentTime = Math.min(Math.max(time, 0), limit);
+      });
+    }
+
+    async function loadStrip(src) {
+      const token = ++stripToken;
+      const canvas = document.getElementById("film_canvas");
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#111";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      filmProbe.src = src;
+      await new Promise((resolve) => {
+        filmProbe.onloadedmetadata = resolve;
+        filmProbe.onerror = resolve;
+      });
+      if (token !== stripToken || !Number.isFinite(filmProbe.duration) || filmProbe.duration <= 0) return;
+      const count = 12;
+      const height = 76;
+      const frameW = Math.round(height * 16 / 9);
+      canvas.width = frameW * count;
+      canvas.height = height;
+      for (let i = 0; i < count; i++) {
+        await seekProbe(filmProbe, ((i + 0.5) / count) * filmProbe.duration);
+        if (token !== stripToken) return;
+        try {
+          ctx.drawImage(filmProbe, i * frameW, 0, frameW, height);
+        } catch (e) {}
+      }
+      if (document.getElementById("editor_status").textContent === "Cargando frames…") {
+        document.getElementById("editor_status").textContent = "";
+      }
+    }
+
+    function timeAt(clientX) {
+      const rect = film.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      return ratio * trimDuration;
+    }
+
+    function setTrim(start, end) {
+      const gap = 0.5;
+      trimIn = Math.min(Math.max(start, 0), trimDuration - gap);
+      trimOut = Math.max(Math.min(end, trimDuration), trimIn + gap);
+      paintTrim();
+    }
+
+    function videoSrc(path) {
+      return "http://clipthumb.localhost/video?path=" + encodeURIComponent(path) + "&t=" + Date.now();
+    }
+
+    function releaseVideo() {
+      stripToken += 1;
+      if (seekWait) seekWait();
+      editorVideo.pause();
+      editorVideo.removeAttribute("src");
+      editorVideo.load();
+      filmProbe.removeAttribute("src");
+      filmProbe.load();
+    }
+
+    function playerIsFull() {
+      return document.fullscreenElement === player || player.classList.contains("player-full");
+    }
+
+    function paintPlayer() {
+      const playing = !editorVideo.paused && !editorVideo.ended;
+      playerPlay.dataset.state = playing ? "playing" : "paused";
+      playerPlay.setAttribute("aria-label", playing ? "Pausar" : "Reproducir");
+      const muted = editorVideo.muted || editorVideo.volume === 0;
+      playerMute.dataset.state = muted ? "muted" : "high";
+      playerMute.setAttribute("aria-label", muted ? "Activar sonido" : "Silenciar");
+      const volume = Math.round((editorVideo.muted ? 0 : editorVideo.volume) * 100);
+      playerVolume.value = String(volume);
+      playerVolume.setAttribute("aria-valuetext", volume + " %");
+      const full = playerIsFull();
+      playerFull.dataset.state = full ? "on" : "off";
+      playerFull.setAttribute("aria-label", full ? "Salir de pantalla completa" : "Pantalla completa");
+    }
+
+    function seekVideo(time) {
+      const duration = Number(editorVideo.duration);
+      const limit = Number.isFinite(duration) && duration > 0 ? Math.max(0, duration - 0.001) : time;
+      const next = Math.min(Math.max(time, 0), limit);
+      if (!editorVideo.seeking && Math.abs((editorVideo.currentTime || 0) - next) < 0.04) {
+        return Promise.resolve();
+      }
+      if (seekWait) seekWait();
+      return new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          editorVideo.removeEventListener("seeked", done);
+          if (seekWait === done) seekWait = null;
+          resolve();
+        };
+        const timer = setTimeout(done, 1500);
+        seekWait = done;
+        editorVideo.addEventListener("seeked", done);
+        editorVideo.currentTime = next;
+      });
+    }
+
+    async function togglePlay() {
+      if (editorBusy || !editorVideo.getAttribute("src")) return;
+      if (editorVideo.paused || editorVideo.ended) {
+        if (editorVideo.seeking || editorVideo.currentTime < trimIn || editorVideo.currentTime >= trimOut - 0.05) {
+          await seekVideo(trimIn);
+        }
+        try { await editorVideo.play(); } catch (e) {}
+      } else {
+        editorVideo.pause();
+      }
+      paintPlayer();
+    }
+
+    function setVolume(percent) {
+      const volume = Math.min(100, Math.max(0, Number(percent) || 0)) / 100;
+      editorVideo.volume = volume;
+      editorVideo.muted = volume === 0;
+      if (volume > 0) lastVolume = volume;
+      paintPlayer();
+    }
+
+    function toggleMute() {
+      if (editorVideo.muted || editorVideo.volume === 0) {
+        editorVideo.muted = false;
+        editorVideo.volume = lastVolume || 1;
+      } else {
+        lastVolume = editorVideo.volume || lastVolume;
+        editorVideo.muted = true;
+      }
+      paintPlayer();
+    }
+
+    async function exitPlayerFull() {
+      player.classList.remove("player-full");
+      if (document.fullscreenElement) {
+        try { await document.exitFullscreen(); } catch (e) {}
+      }
+      paintPlayer();
+    }
+
+    async function toggleFullscreen() {
+      if (playerIsFull()) {
+        await exitPlayerFull();
+        return;
+      }
+      try {
+        if (player.requestFullscreen) await player.requestFullscreen();
+        else player.classList.add("player-full");
+      } catch (e) {
+        player.classList.add("player-full");
+      }
+      paintPlayer();
+    }
+
+    function setEditorBusy(busy, message) {
+      editorBusy = busy;
+      document.getElementById("trim_save").disabled = busy;
+      if (busy) film.setAttribute("data-busy", "");
+      else film.removeAttribute("data-busy");
+      filmStart.disabled = busy;
+      filmEnd.disabled = busy;
+      playerPlay.disabled = busy;
+      playerMute.disabled = busy;
+      playerVolume.disabled = busy;
+      playerFull.disabled = busy;
+      document.getElementById("editor_status").textContent = message || "";
+    }
+
+    function editorOpen() {
+      return editor && !editor.classList.contains("hidden");
+    }
+
+    function closeEditor() {
+      if (!editor) return;
+      const hide = () => {
+        editor.classList.add("hidden");
+        releaseVideo();
+        editorPath = "";
+        setEditorBusy(false, "");
+        paintPlayer();
+      };
+      if (playerIsFull()) exitPlayerFull().then(hide);
+      else hide();
+    }
+
+    function openEditor(path) {
+      const clip = ((state && state.clips) || []).find((item) => item.path === path);
+      editorPath = path;
+      document.getElementById("editor-title").textContent = clip ? clip.name : "Editor de clip";
+      document.getElementById("editor_name").textContent = clip ? ((clip.game || "Otros") + " · " + (clip.size / 1000000).toFixed(1) + " MB") : "";
+      setEditorBusy(false, "Cargando frames…");
+      editor.classList.remove("hidden");
+      trimIn = 0;
+      trimOut = 1;
+      trimDuration = 1;
+      paintTrim();
+      const src = videoSrc(path);
+      editorVideo.poster = "http://clipthumb.localhost/thumb?path=" + encodeURIComponent(path);
+      editorVideo.src = src;
+      paintPlayer();
+      loadStrip(src);
+    }
+
+    function applyDuration() {
+      const duration = Number(editorVideo.duration);
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      trimDuration = duration;
+      trimIn = 0;
+      trimOut = duration;
+      paintTrim();
+    }
+
+    editorVideo.addEventListener("loadedmetadata", applyDuration);
+    editorVideo.addEventListener("timeupdate", () => {
+      if (editorBusy || filmDrag || editorVideo.seeking) return;
+      if (!editorVideo.paused && editorVideo.currentTime >= trimOut) {
+        editorVideo.pause();
+      }
+      paintTrim();
+      paintPlayer();
+    });
+    editorVideo.addEventListener("play", paintPlayer);
+    editorVideo.addEventListener("pause", paintPlayer);
+    editorVideo.addEventListener("ended", paintPlayer);
+    editorVideo.addEventListener("volumechange", paintPlayer);
+    editorVideo.addEventListener("click", togglePlay);
+    playerPlay.addEventListener("click", togglePlay);
+    playerMute.addEventListener("click", toggleMute);
+    playerVolume.addEventListener("input", (event) => setVolume(event.target.value));
+    playerFull.addEventListener("click", () => { toggleFullscreen(); });
+    document.addEventListener("fullscreenchange", paintPlayer);
+    film.addEventListener("pointerdown", (event) => {
+      if (editorBusy) return;
+      const edge = event.target.closest(".film-handle");
+      const time = timeAt(event.clientX);
+      if (edge) {
+        filmDrag = { kind: edge.dataset.edge || (edge.classList.contains("start") ? "start" : "end"), pointer: event.pointerId };
+      } else if (time >= trimIn && time <= trimOut) {
+        filmDrag = { kind: "range", pointer: event.pointerId, grab: time - trimIn, span: trimOut - trimIn };
+      } else {
+        const next = Math.min(Math.max(time, trimIn), trimOut);
+        seekVideo(next).then(paintTrim);
+        return;
+      }
+      editorVideo.pause();
+      film.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    film.addEventListener("pointermove", (event) => {
+      if (!filmDrag || filmDrag.pointer !== event.pointerId) return;
+      const time = timeAt(event.clientX);
+      if (filmDrag.kind === "start") {
+        setTrim(time, trimOut);
+      } else if (filmDrag.kind === "end") {
+        setTrim(trimIn, time);
+      } else {
+        let start = time - filmDrag.grab;
+        start = Math.min(Math.max(start, 0), trimDuration - filmDrag.span);
+        setTrim(start, start + filmDrag.span);
+      }
+    });
+    function finishDrag(event) {
+      if (!filmDrag || (event && filmDrag.pointer !== event.pointerId)) return;
+      const kind = filmDrag.kind;
+      filmDrag = null;
+      const next = kind === "end" ? Math.max(trimIn, trimOut - 0.05) : trimIn;
+      seekVideo(next).then(paintTrim);
+    }
+    film.addEventListener("pointerup", finishDrag);
+    film.addEventListener("pointercancel", finishDrag);
+    function nudge(edge, dir) {
+      const step = Math.max(0.1, trimDuration / 200);
+      if (edge === "start") setTrim(trimIn + dir * step, trimOut);
+      else setTrim(trimIn, trimOut + dir * step);
+    }
+    filmStart.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft") { event.preventDefault(); nudge("start", -1); }
+      if (event.key === "ArrowRight") { event.preventDefault(); nudge("start", 1); }
+    });
+    filmEnd.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft") { event.preventDefault(); nudge("end", -1); }
+      if (event.key === "ArrowRight") { event.preventDefault(); nudge("end", 1); }
+    });
+    document.getElementById("editor_close").addEventListener("click", closeEditor);
+    editor.addEventListener("click", (event) => {
+      if (event.target === editor) closeEditor();
+    });
+    document.getElementById("trim_save").addEventListener("click", () => {
+      if (!editorPath || editorBusy) return;
+      const start = trimIn;
+      const end = trimOut;
+      const duration = Number(editorVideo.duration) || end;
+      if (start <= 0.05 && end >= duration - 0.05) {
+        document.getElementById("editor_status").textContent = "El recorte cubre el clip completo.";
+        return;
+      }
+      releaseVideo();
+      setEditorBusy(true, "Guardando recorte…");
+      sendHost({ cmd: "trim", path: editorPath, start, end });
+    });
+    window.clipTrimmed = function (info) {
+      if (!info || info.path !== editorPath) {
+        setEditorBusy(false, "");
+        return;
+      }
+      if (!info.ok) {
+        editorVideo.src = videoSrc(editorPath);
+        setEditorBusy(false, info.message || "No se pudo recortar el clip.");
+        return;
+      }
+      const src = videoSrc(editorPath);
+      editorVideo.poster = "http://clipthumb.localhost/thumb?path=" + encodeURIComponent(editorPath) + "&t=" + Date.now();
+      editorVideo.src = src;
+      loadStrip(src);
+      setEditorBusy(false, "Se reemplazó el clip.");
+    };
+
     document.querySelector(".nav").addEventListener("click", (event) => {
       const btn = event.target.closest(".nav-btn");
       if (!btn) return;
@@ -818,6 +1457,15 @@
         sendHost({ cmd: "beep", volume: Number(state.beep_volume ?? 25) });
         return;
       }
+      if (event.target.id === "mic_test" && state) {
+        const button = document.getElementById("mic_test");
+        if (button.disabled) return;
+        button.disabled = true;
+        button.textContent = "Probando…";
+        document.getElementById("mic_status").textContent = "Capturando el micrófono…";
+        sendHost({ cmd: "mic_test", volume: Number(state.mic_volume ?? 100) });
+        return;
+      }
       if (event.target.id === "check_update") {
         const check = document.getElementById("check_update");
         check.disabled = true;
@@ -841,12 +1489,31 @@
       }
       const action = event.target.closest("[data-cmd]");
       if (!action) return;
+      if (action.dataset.cmd === "open") {
+        openEditor(action.dataset.path);
+        return;
+      }
       if (action.dataset.cmd === "discord") {
         if (action.hasAttribute("data-busy")) return;
         showCopying(action);
       }
       sendHost({ cmd: action.dataset.cmd, path: action.dataset.path });
     });
+
+    document.getElementById("mic_volume").addEventListener("input", (event) => {
+      if (!state) return;
+      state.mic_volume = Number(event.target.value);
+      event.target.setAttribute("aria-valuetext", state.mic_volume + " %");
+      document.getElementById("mic_volume_label").textContent = state.mic_volume + " %";
+      paintFooter();
+    });
+
+    window.clipMicTest = function (info) {
+      const button = document.getElementById("mic_test");
+      button.disabled = false;
+      button.textContent = "Probar";
+      document.getElementById("mic_status").textContent = (info && info.message) || "No se pudo usar el micrófono.";
+    };
 
     document.getElementById("beep_volume").addEventListener("input", (event) => {
       if (!state) return;
@@ -860,6 +1527,30 @@
     document.getElementById("cancel").addEventListener("click", () => sendHost({ cmd: "close" }));
 
     window.addEventListener("keydown", (event) => {
+      if (editorOpen()) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          if (playerIsFull()) exitPlayerFull();
+          else closeEditor();
+          return;
+        }
+        const typing = event.target && (event.target.closest("input, textarea, button, [contenteditable]"));
+        if (!typing && (event.key === " " || event.key === "k" || event.key === "K")) {
+          event.preventDefault();
+          togglePlay();
+          return;
+        }
+        if (!typing && (event.key === "m" || event.key === "M")) {
+          event.preventDefault();
+          toggleMute();
+          return;
+        }
+        if (!typing && (event.key === "f" || event.key === "F")) {
+          event.preventDefault();
+          toggleFullscreen();
+          return;
+        }
+      }
       if (!listen) return;
       event.preventDefault();
       if (event.key === "Escape") {

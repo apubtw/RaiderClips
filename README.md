@@ -6,7 +6,7 @@ Este repositorio es público: https://github.com/apubtw/RaiderClips
 
 ## Uso
 
-1. Abrir `RaiderClips.exe`. Queda un icono junto al reloj y se abre la ventana de ajustes.
+1. Abrir `RaiderClips.exe`. Queda un icono junto al reloj y se abre la ventana de ajustes. Si ya hay una instancia, se reutiliza ese proceso. Con **Iniciar con Windows**, el arranque queda solo en la bandeja.
 2. Jugar o usar el PC.
 3. `Ctrl+F10` guarda el replay (60 segundos por defecto). Al guardar suena un bip suave y no aparece nada en pantalla.
 4. `Ctrl+F9` inicia o detiene una grabación larga.
@@ -17,9 +17,9 @@ Clic izquierdo en el icono abre ajustes: grabación, clips, sonido, atajos y app
 
 Guardar aplica los ajustes y deja la ventana abierta. Cancelar o la X cierran solo la ventana de ajustes. RaiderClips sigue en la bandeja. Para salir del proceso: clic derecho en el icono y Salir.
 
-Borrar en la pestaña Clips elimina el archivo de la carpeta, y también la copia `Discord.mp4` si existe.
+En cada clip, Ver abre el editor: se reproduce ese archivo, se marca inicio y fin, y Guardar recorte reemplaza el mismo clip. El icono de carpeta lo muestra en el Explorador. Borrar elimina el archivo, y también la copia `Discord.mp4` si existe.
 
-El micrófono se puede mezclar con el audio del sistema. No hay aislamiento del audio de un juego o proceso: se captura el audio de salida de Windows.
+El micrófono se puede mezclar con el audio del sistema. En Sonido se ajusta el volumen de la voz y Probar captura unos segundos para escucharlos. No hay aislamiento del audio de un juego o proceso: se captura el audio de salida de Windows.
 
 ## Instalación en otro PC
 
